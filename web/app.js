@@ -1,0 +1,957 @@
+'use strict'
+const $=id=>document.getElementById(id)
+translatePage()
+$('language').value=lang
+$('language').onchange=()=>setLanguage($('language').value)
+$('langToggle').textContent=languageNames[lang==='de'?'en':'de']
+$('langToggle').lang=lang==='de'?'en':'de'
+$('langToggle').onclick=()=>setLanguage(lang==='de'?'en':'de')
+let paused=false,last=0,version=0,admin=false,authenticated=false
+const reasons={'invalid destination':t('Adresse ungültig. Erlaubt sind vollständige https-Adressen ohne Benutzerdaten.'),'invalid sender range':t('Absender prüfen: IP-Adressen oder Netze wie 10.0.0.0/16.'),'backup from newer release':t('Die Sicherung stammt von einer neueren LogPort-Version. Zuerst LogPort aktualisieren.')}
+async function api(path,method='GET',body){
+ const res=await fetch('/api/v1/'+path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+ if(res.status===401&&authenticated&&!path.startsWith('auth/')){location.reload();throw Error(t('Sitzung abgelaufen'))}
+ if(!res.ok){
+  const detail=(await res.text().catch(()=>'')).trim()
+  throw Error(reasons[detail]||({400:t('Eingaben oder Suchmuster prüfen.'),413:t('Zu viele Treffer. Zeitraum oder Filter eingrenzen (maximal 10.000).'),422:path==='keys'?t('Höchstens 50 aktive Schlüssel.'):path==='backups/restore'?t('Sicherung ungültig.'):t('Name bereits vergeben oder Regelgrenze erreicht.'),401:t('Zugangsdaten oder Code ungültig. Verwende einen frischen Code.'),429:t('Zu viele Versuche. Bitte eine Minute warten.'),403:t('Keine Berechtigung'),409:path==='auth/invite'?t('Name bereits vergeben'):path==='backups/restore'?t('Wiederherstellung läuft bereits.'):detail||t('Kein Webhook eingerichtet.')})[res.status]||t('Anfrage fehlgeschlagen · {0}',res.status))
+ }
+ return res.json()
+}
+let errorTimer
+function fail(e){
+ $('error').textContent=e.message
+ clearTimeout(errorTimer)
+ if(document.body.classList.contains('in'))errorTimer=setTimeout(()=>{$('error').textContent=''},10000)
+}
+function syncFail(e){
+ fail(e)
+ if(document.body.classList.contains('in')){$('sync').textContent=t('Verbindungsfehler');$('sync').className='failed'}
+}
+$('error').onclick=()=>{$('error').textContent=''}
+function element(tag,value){const el=document.createElement(tag);el.textContent=value;return el}
+function make(tag,cls,value=''){const el=element(tag,value);if(cls)el.className=cls;return el}
+const levels=['Emergency','Alert','Critical','Error','Warning','Notice','Info','Debug']
+const short=['EMERG','ALERT','CRIT','ERROR','WARN','NOTICE','INFO','DEBUG']
+const groupDefaults={security:t('Sicherheit'),network:t('Netzwerk'),system:t('System'),application:t('Anwendungen'),other:t('Sonstige')}
+const groupColors={amber:t('Gelb'),sky:t('Blau'),violet:t('Violett'),green:t('Grün'),red:t('Rot'),pink:t('Pink'),teal:t('Türkis'),gray:t('Grau')}
+let groups=[['security','amber'],['network','sky'],['system','violet'],['application','green'],['other','gray']].map(([key,color])=>({key,label:'',color,rules:0}))
+const findGroup=key=>groups.find(g=>g.key===key)||groups.find(g=>g.key==='other')||{key:'other',label:'',color:'gray'}
+const groupName=key=>{const g=findGroup(key);return g.label||groupDefaults[g.key]||g.key}
+const groupTag=key=>make('span','cat c-'+findGroup(key).color,groupName(key))
+function fillGroupSelects(){
+ const filter=$('category'),chosen=filter.value,rule=$('categoryRule').elements.category,ruleChoice=rule.value
+ filter.replaceChildren(new Option(t('Alle Gruppen'),''),...groups.map(g=>new Option(groupName(g.key),g.key)))
+ filter.value=groups.some(g=>g.key===chosen)?chosen:''
+ rule.replaceChildren(...groups.filter(g=>g.key!=='other').map(g=>new Option(groupName(g.key),g.key)))
+ if(ruleChoice&&groups.some(g=>g.key===ruleChoice))rule.value=ruleChoice
+}
+async function loadGroups(){groups=await api('groups');fillGroupSelects()}
+levels.forEach((v,i)=>{$('level').add(new Option(v,i));$('ruleLevel').add(new Option(t('{0} oder höher',v),i))})
+$('level').add(new Option('RAW',-1))
+let visible=[],filterSource='',editing=0,snapshot,known=[],busy=false,lastStats
+const number=n=>Number(n).toLocaleString(locale)
+const stamp=ts=>new Date(ts*1000).toLocaleString(locale)
+function when(ts){
+ const d=new Date(ts*1000),time=d.toLocaleTimeString(locale)
+ return d.toDateString()===new Date().toDateString()?time:d.toLocaleDateString(locale,{day:'2-digit',month:'2-digit'})+' '+d.toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'})
+}
+function span(s){
+ return s<3600?t('{0} min',Math.round(s/60)):s<86400?t('{0} h',Math.round(s/3600)):t('{0} d',Math.round(s/86400))
+}
+function ago(ts){
+ const s=Math.max(0,Date.now()/1000-ts)
+ if(s<60)return t('gerade eben')
+ if(s<3600)return t('vor {0} min',Math.floor(s/60))
+ if(s<86400)return t('vor {0} h',Math.floor(s/3600))
+ const d=Math.floor(s/86400)
+ return d<30?t(d===1?'vor {0} Tag':'vor {0} Tagen',d):new Date(ts*1000).toLocaleDateString(locale)
+}
+function action(label,fn,cls=''){
+ const b=make('button',cls,label);b.type='button'
+ b.onclick=async()=>{b.disabled=true;try{await fn(b)}catch(e){fail(e)}finally{b.disabled=false}}
+ return b
+}
+async function copy(text,button){
+ try{
+  await navigator.clipboard.writeText(text)
+  const old=button.textContent;button.textContent=t('Kopiert');setTimeout(()=>{button.textContent=old},1500)
+ }catch{fail(Error(t('Kopieren nicht möglich. Bitte den Text manuell markieren.')))}
+}
+function ask({title,text='',label='',value='',type='text',ok='OK',danger=false,min,max,maxlength}){
+ const dialog=$('modal'),input=$('modalInput')
+ $('modalTitle').textContent=title;$('modalText').textContent=text
+ $('modalField').hidden=input.disabled=!label;$('modalLabel').textContent=label
+ input.type=type;input.value=value;input.required=type==='number'
+ for(const [k,v] of [['min',min],['max',max],['maxlength',maxlength]])v==null?input.removeAttribute(k):input.setAttribute(k,v)
+ $('modalOk').textContent=ok;$('modalOk').className='primary'+(danger?' danger':'')
+ dialog.returnValue=''
+ dialog.showModal()
+ if(label)input.select();else $('modalOk').focus()
+ return new Promise(resolve=>dialog.addEventListener('close',()=>{
+  const confirmed=dialog.returnValue==='ok'
+  resolve(label?(confirmed?input.value.trim():null):confirmed)
+ },{once:true}))
+}
+$('modalInput').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if($('modalInput').reportValidity())$('modal').close('ok')}}
+
+function display(e){
+ const m=e.raw.replace(/^<\d{1,3}>/,'')
+ let r=m.match(/^\d{1,3} \S+ \S+ (\S+) \S+ \S+ (?:-|(?:\[(?:[^\]\\]|\\.)*\])+) ?([\s\S]*)$/)
+ if(r)return (r[1]==='-'?'':r[1]+': ')+r[2].replace(/^\ufeff/,'')
+ r=m.match(/^(?:[A-Z][a-z]{2} +\d{1,2} \d\d:\d\d:\d\d|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\S*) (\S+) ([\s\S]*)$/)
+ if(r)return r[1]===e.device?r[2]:r[1]+' '+r[2]
+ return m
+}
+function deviceClock(e){
+ const m=e.raw.replace(/^<\d{1,3}>/,'').match(/^(?:\d{1,3} )?(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)) /)
+ const ts=m?Date.parse(m[1])/1000:NaN
+ if(!Number.isFinite(ts))return ''
+ const skew=Math.round(ts-e.time)
+ return t(' · Gerätezeit {0}',stamp(Math.floor(ts)))+(Math.abs(skew)>=60?t(skew>0?' (Uhr vor um {0})':' (Uhr nach um {0})',span(Math.abs(skew))):'')
+}
+function params(){
+ const p=new URLSearchParams({q:$('query').value,device:$('device').value,limit:30,source:filterSource})
+ if($('level').value)p.set('level',$('level').value)
+ const custom=$('period').value==='custom'
+ if(custom&&$('fromTime').value)p.set('since',Math.floor(new Date($('fromTime').value).getTime()/1000))
+ else if($('period').value&&!custom)p.set('since',Math.floor(Date.now()/1000)-Number($('period').value))
+ if(custom&&$('toTime').value)p.set('until',Math.floor(new Date($('toTime').value).getTime()/1000))
+ if($('category').value)p.set('category',$('category').value)
+ if($('sortOrder').value==='oldest')p.set('order','oldest')
+ return p
+}
+function addEvent(e){
+ const card=make('article',e.level>=0&&e.level<=3?'urgent':e.level===4?'warn':'')
+ const more=element('details',''),head=element('summary','')
+ const time=element('time',when(e.time));time.dateTime=new Date(e.time*1000).toISOString();time.title=stamp(e.time)
+ const device=make('span','dev',e.device);device.title=e.device
+ const message=make('span','msg');message.append(groupTag(e.category),display(e))
+ head.append(time,make('span','chip '+(e.level>=0?'sev'+e.level:'sevraw'),short[e.level]||'RAW'),device,message)
+ const body=make('div','evbody'),row=make('div','row')
+ row.append(action(t('Kopieren'),b=>copy(e.raw,b),'small'),action(t('Nur dieser Absender'),()=>useDevice(e.device,e.source),'small'))
+ if(admin)row.append(action(t('Regel erstellen'),()=>{$('alerts').click();edit({device:e.device,match:e.raw.replace(/^<\d+>/,'').slice(0,200),cooldown:300,threshold:1,window:60,severity:-1})},'small'))
+ body.append(element('p',t('Empfangen {0}',stamp(e.time))+deviceClock(e)+' · '+(levels[e.level]||t('RAW · ohne Syslog-Kopf'))+' · '+groupName(e.category)+' · '+t('Absender {0}',e.source)+' · #'+e.id),element('pre',e.raw),row)
+ more.append(head,body);more.ontoggle=()=>{if(more.open)pause(true)}
+ card.append(more)
+ $('items').append(card);last=e.id
+}
+function signedIn(){
+ $('login').hidden=$('authlayout').hidden=true
+ $('consoleView').hidden=false
+ document.body.classList.add('in')
+}
+async function refresh(older=false){
+ const v=++version,p=params()
+ if(older)p.set($('sortOrder').value==='oldest'?'after':'before',last)
+ busy=true
+ try{
+ const [stats,data]=await Promise.all([api('stats'),api('events?'+p)])
+ if(v!==version)return
+ $('error').textContent=''
+ signedIn()
+ $('total').textContent=number(stats.total)
+ $('errors').textContent=number(stats.errors);$('errors').classList.toggle('none',!stats.errors)
+ $('pending').textContent=stats.webhook?number(stats.pending):t('Aus')
+ $('queueCard').classList.toggle('warn',stats.pending>0)
+ $('queueCard').classList.toggle('off',!stats.webhook)
+ dashboard(stats)
+ const devices=Object.keys(stats.devices).sort(),device=$('device'),current=device.value
+ $('count').textContent=devices.length
+ if(current&&!devices.includes(current))devices.push(current)
+ device.replaceChildren(new Option(t('Alle Geräte'),''),...devices.map(d=>new Option(d,d)))
+ device.value=current
+ $('known').replaceChildren(...devices.map(d=>new Option(d,d)))
+ $('status').textContent=stats.webhook?t('Benachrichtigung aktiv · Zustellung im Alarmverlauf prüfen'):t('Nur lokaler Alarmverlauf · Benachrichtigung unter System einrichten')
+ if(!older){$('items').replaceChildren();visible=[]}
+ visible.push(...data)
+ data.forEach(addEvent)
+ if(!visible.length)$('items').append(element('p',t('Keine passenden Ereignisse.')))
+ $('more').hidden=data.length<30
+ $('volume').textContent=t('{0} geladen',visible.length)
+ $('csv').disabled=$('json').disabled=!visible.length
+ syncState()
+ $('clear').textContent=filterSource?t('Absenderfilter löschen'):t('Filter löschen')
+ }finally{busy=false}
+}
+function syncState(){
+ const time=new Date().toLocaleTimeString(locale)
+ $('sync').className=paused?'paused':''
+ $('sync').textContent=paused?t('Pausiert'):t('Live · {0}',time)
+ if(!paused)$('stamp').textContent=t('Stand {0}',time)
+}
+function pause(on){
+ paused=on;version++
+ $('pause').textContent=on?t('Fortsetzen'):t('Pausieren')
+ $('pause').setAttribute('aria-pressed',String(on))
+ $('pause').classList.toggle('primary',on)
+ $('stamp').textContent=on?t('Aktualisierung pausiert'):$('stamp').textContent
+ syncState()
+}
+$('pause').onclick=()=>{pause(!paused);if(!paused)refresh().catch(syncFail)}
+$('more').onclick=()=>{pause(true);refresh(true).catch(fail)}
+let timer
+function update(){clearTimeout(timer);version++;timer=setTimeout(()=>refresh().catch(syncFail),220)}
+function customRange(){
+ const custom=$('period').value==='custom'
+ $('range').hidden=!custom
+ if(!custom)$('fromTime').value=$('toTime').value=''
+}
+function backupLabel(name){const m=/^logport-(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)/.exec(name);return m?new Date(Date.UTC(m[1],m[2]-1,m[3],m[4],m[5],m[6])).toLocaleString(locale,{dateStyle:'medium',timeStyle:'short'}):name}
+function localInput(seconds){const d=new Date(seconds*1000);return new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,16)}
+$('period').onchange=()=>{
+ customRange()
+ if($('period').value==='custom'&&!$('fromTime').value){$('fromTime').value=localInput(Math.floor(Date.now()/1000)-86400);$('fromTime').focus()}
+ update()
+}
+$('query').oninput=$('level').onchange=$('category').onchange=$('sortOrder').onchange=$('fromTime').onchange=$('toTime').onchange=update
+$('device').onchange=()=>{filterSource='';update()}
+function clearFilters(){for(const id of ['device','query','period','level','category','fromTime','toTime'])$(id).value='';$('sortOrder').value='newest';filterSource='';customRange()}
+$('clear').onclick=()=>{clearFilters();update()}
+let savedViews=[]
+function viewQuery(){
+ const q=new URLSearchParams({q:$('query').value,device:$('device').value,source:filterSource,category:$('category').value,level:$('level').value,order:$('sortOrder').value})
+ const custom=$('period').value==='custom'
+ if(custom&&$('fromTime').value)q.set('since',String(Math.floor(new Date($('fromTime').value).getTime()/1000)))
+ else if($('period').value&&!custom)q.set('period',$('period').value)
+ if(custom&&$('toTime').value)q.set('until',String(Math.floor(new Date($('toTime').value).getTime()/1000)))
+ return q.toString()
+}
+async function loadViews(){
+ savedViews=await api('views')
+ const selected=$('savedViews').value
+ $('savedViews').replaceChildren(new Option(t('Gespeicherte Ansichten'),''),...savedViews.map(v=>new Option(v.name,String(v.id))))
+ $('savedViews').value=selected
+ $('deleteView').hidden=!$('savedViews').value
+}
+$('saveView').onclick=async()=>{
+ const name=await ask({title:t('Ansicht speichern'),label:t('Name der Ansicht'),maxlength:80,ok:t('Speichern')})
+ if(!name)return
+ try{await api('views','POST',{name,query:viewQuery()});await loadViews()}catch(err){fail(err)}
+}
+$('savedViews').onchange=()=>{
+ const view=savedViews.find(v=>String(v.id)===$('savedViews').value)
+ $('deleteView').hidden=!view
+ if(!view)return
+ const q=new URLSearchParams(view.query)
+ clearFilters()
+ for(const [field,key] of [['query','q'],['device','device'],['category','category'],['level','level'],['sortOrder','order'],['period','period']]){
+  if(q.has(key))$(field).value=q.get(key)
+ }
+ const device=q.get('device')||''
+ if(device&&$('device').value!==device){$('device').add(new Option(device,device));$('device').value=device}
+ filterSource=q.get('source')||''
+ if(q.has('since')||q.has('until'))$('period').value='custom'
+ customRange()
+ for(const [field,key] of [['fromTime','since'],['toTime','until']]){
+  if(q.has(key))$(field).value=localInput(Number(q.get(key)))
+ }
+ update()
+}
+$('deleteView').onclick=async()=>{
+ const view=savedViews.find(v=>String(v.id)===$('savedViews').value)
+ if(!view||!await ask({title:t('Ansicht löschen?'),text:view.name,ok:t('Löschen'),danger:true}))return
+ try{await api('views/'+view.id,'DELETE');$('savedViews').value='';await loadViews()}catch(err){fail(err)}
+}
+function useDevice(name,src=''){
+ clearFilters();filterSource=src
+ if(!Array.from($('device').options).some(o=>o.value===name))$('device').add(new Option(name,name))
+ $('device').value=name;$('feed').click();$('query').scrollIntoView({block:'center'})
+}
+function download(format){
+ const fields=['id','time','device','source','level','raw']
+ const quote=x=>'"'+String(x).replace(/^([\s]*[=+@-])/,"'$1").replaceAll('"','""')+'"'
+ const text=format==='csv'?'\ufeff'+fields.join(';')+'\r\n'+visible.map(e=>fields.map(k=>quote(k==='time'?new Date(e.time*1000).toISOString():e[k])).join(';')).join('\r\n'):JSON.stringify(visible,null,2)
+ const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([text],{type:format==='csv'?'text/csv;charset=utf-8':'application/json'}))
+ link.download='LogPort-'+new Date().toISOString().slice(0,10)+'.'+format;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+}
+for(const f of ['csv','json'])$(f).onclick=()=>{download(f);$('exportMenu').open=false}
+document.addEventListener('click',e=>{if($('exportMenu').open&&!$('exportMenu').contains(e.target))$('exportMenu').open=false})
+for(const b of document.querySelectorAll('[data-jump]'))b.onclick=()=>$(b.dataset.jump).scrollIntoView({behavior:'smooth',block:'start'})
+for(const format of ['csv','json'])$('all'+format.toUpperCase()[0]+format.slice(1)).onclick=async()=>{
+ const button=$('all'+format.toUpperCase()[0]+format.slice(1))
+ button.disabled=true
+ try{
+  const q=params();q.delete('limit');q.set('format',format)
+  const response=await fetch('/api/v1/events/export?'+q)
+  if(!response.ok)throw Error((await response.text()).trim())
+  const link=document.createElement('a')
+  link.href=URL.createObjectURL(await response.blob())
+  link.download='LogPort-export-'+new Date().toISOString().slice(0,10)+'.'+format
+  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+ }catch(err){fail(err)}
+ finally{button.disabled=false;$('exportMenu').open=false}
+}
+function compact(enabled){
+ $('items').classList.toggle('compact',enabled)
+ $('compact').setAttribute('aria-pressed',String(enabled))
+}
+$('compact').onclick=()=>{
+ const enabled=!$('items').classList.contains('compact')
+ compact(enabled)
+ try{localStorage.setItem('logport-compact',String(enabled))}catch{}
+}
+try{compact(localStorage.getItem('logport-compact')==='true')}catch{}
+
+function dashboard(stats){
+ lastStats=stats
+ const h=stats.hours,peak=Math.max(...h)
+ $('severity').textContent=t('{0} Fehler · {1} RAW',stats.errors,stats.unknown)
+ draw(stats)
+ const fmt=ts=>new Date(ts*1000).toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'})
+ const start=stats.window_end-86400
+ $('hours').replaceChildren(...h.map((v,i)=>element('p',fmt(start+i*3600)+' – '+fmt(start+(i+1)*3600)+' · '+t('{0} Logs · {1} Fehler',v,stats.hour_errors[i]))))
+ $('peak').textContent=t('Stundenwerte · Maximum {0}',peak)
+ const top=Object.entries(stats.devices).sort((a,b)=>b[1]-a[1]).slice(0,10),max=top.length?top[0][1]:1
+ $('sources').replaceChildren()
+ for(const [name,n] of top){
+  const button=element('button',name);button.type='button';button.title=name+' · '+t('{0} Logs',number(n))
+  button.append(element('span',number(n)))
+  button.style.setProperty('--w',(n/max*100).toFixed(1)+'%')
+  button.onclick=()=>useDevice(name)
+  $('sources').append(button)
+ }
+ if(!top.length)$('sources').append(make('p','hint',t('Keine Meldungen in den letzten 24 Stunden.')))
+}
+function draw(stats){
+ const canvas=$('chart'),box=canvas.getBoundingClientRect()
+ if(!box.width)return
+ const ratio=window.devicePixelRatio||1,w=box.width,h=box.height
+ canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio)
+ const ctx=canvas.getContext('2d');ctx.scale(ratio,ratio)
+ const peak=Math.max(1,...stats.hours),slot=w/24,bar=Math.max(2,slot*.7),top=h-4
+ ctx.strokeStyle='#1c2a40';ctx.lineWidth=1
+ ctx.beginPath();ctx.moveTo(0,h-.5);ctx.lineTo(w,h-.5);ctx.stroke()
+ ctx.setLineDash([2,5]);ctx.beginPath();ctx.moveTo(0,Math.round(h-top/2)+.5);ctx.lineTo(w,Math.round(h-top/2)+.5);ctx.stroke();ctx.setLineDash([])
+ const column=(i,value,color)=>{
+  const height=Math.max(3,value/peak*top),x=i*slot+(slot-bar)/2
+  ctx.fillStyle=color;ctx.beginPath()
+  if(ctx.roundRect)ctx.roundRect(x,h-height,bar,height,[3,3,0,0]);else ctx.rect(x,h-height,bar,height)
+  ctx.fill()
+ }
+ stats.hours.forEach((v,i)=>{
+  if(!v)return
+  column(i,v,i===23?'#67e8f9':'#0ea5e9')
+  if(stats.hour_errors[i])column(i,stats.hour_errors[i],'#fb7185')
+ })
+}
+let resizeTimer
+window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(lastStats&&!$('live').hidden)draw(lastStats)},100)})
+
+function ruleMode(){
+ const f=$('newRule').elements, quiet=f.quiet.checked
+ if(quiet)f.threshold.value='1'
+ f.threshold.readOnly=f.window.readOnly=quiet
+ $('quietHint').hidden=!quiet
+ $('cooldownLabel').textContent=quiet?t('Ruhephase in Sekunden'):t('Alarmabstand in Sekunden')
+}
+$('newRule').elements.quiet.onchange=ruleMode
+$('loginRule').onclick=()=>edit({
+ name:t('Fehlgeschlagene Anmeldung'),regex:true,shared:true,quiet:true,cooldown:300,
+ match:'failed to sign in|ADMIN-LOGIN_ALERT:.*(failed|failure|denied|invalid)|Bad password attempt for user|(dropbear|sshd).*(bad password|bad public key|login attempt for nonexistent user|authentication failure|failed password|invalid user|login failed)'
+})
+function edit(a={}){
+ const form=$('newRule');form.reset();editing=a.id||0
+ for(const [k,v] of Object.entries(a)){const field=form.elements.namedItem(k);if(field){if(field.type==='checkbox')field.checked=!!v;else field.value=v??''}}
+ ruleMode()
+ form.dataset.paused=a.paused?'1':'0'
+ $('editorTitle').textContent=editing?t('Regel bearbeiten'):t('Neue Regel')
+ $('result').textContent='';form.hidden=false;form.scrollIntoView({block:'start'})
+}
+$('addRule').onclick=()=>edit()
+$('cancelRule').onclick=()=>{$('newRule').hidden=true}
+function proposal(){
+ const f=$('newRule');if(!f.reportValidity())return
+ const a=Object.fromEntries(new FormData(f))
+ for(const k of ['cooldown','threshold','window','severity'])a[k]=Number(a[k])
+ for(const k of ['regex','shared','quiet','device_regex'])a[k]=!!a[k]
+ a.paused=f.dataset.paused==='1'
+ if(!a.match.trim()&&a.severity===-1)throw Error(t('Suchmuster oder Schweregrad angeben.'))
+ return a
+}
+$('newRule').oninput=()=>{$('result').textContent=''}
+$('preview').onclick=async()=>{try{const p=proposal();if(!p)return
+ const d=await api('rules/preview','POST',p)
+ $('result').textContent=t('{0} Treffer · {1} Geräte · {2} mögliche Alarme in 24 h',d.hits_24h,Object.keys(d.by_device).length,d.alerts_24h)
+}catch(e){$('result').textContent=e.message}}
+const statusNames={local:[t('Lokal'),''],pending:[t('Ausstehend'),'warn-chip'],sent:[t('Gesendet'),'ok'],failed:[t('Fehlgeschlagen'),'bad'],full:[t('Warteschlange voll'),'bad']}
+async function rules(){
+ const [all,log]=await Promise.all([api('rules'),api('incidents')])
+ $('list').replaceChildren();$('history').replaceChildren()
+ if(!all.length)$('list').append(element('p',t('Noch keine Regeln. Erstelle eine Regel direkt aus einer Logmeldung oder über „Neue Regel“.')))
+ for(const a of all){
+  const card=make('article',a.paused?'paused':''),head=make('div','rulehead'),row=make('div','row')
+  head.append(make('span','chip'+(a.paused?'':' ok'),a.paused?t('PAUSIERT'):t('AKTIV')),make('h3','',a.name))
+  row.append(action(t('Bearbeiten'),()=>edit(a),'small'),action(a.paused?t('Aktivieren'):t('Pausieren'),async()=>{await api('rules/'+a.id,'PUT',{...a,paused:!a.paused});$('newRule').hidden=true;await rules()},'small'),action(t('Löschen'),async()=>{
+   if(!await ask({title:t('Regel löschen?'),text:t('„{0}“ wird dauerhaft entfernt. Der bisherige Alarmverlauf bleibt erhalten.',a.name),ok:t('Löschen'),danger:true}))return
+   await api('rules/'+a.id,'DELETE');$('newRule').hidden=true;await rules()
+  },'small danger'))
+  if(admin)row.append(action(a.mute_until>Date.now()/1000?t('Stummschaltung beenden'):t('1 Stunde stummschalten'),async()=>{
+   try{await api('rules/'+a.id+'/mute','POST',{minutes:a.mute_until>Date.now()/1000?0:60});await rules()}catch(err){fail(err)}
+  },'small'))
+  card.append(head,element('p',[a.device||t('Alle Geräte'),a.match||t('Alle Texte'),a.severity>=0?t('{0} oder höher',levels[a.severity]):t('Alle Stufen'),a.shared?t('Geräte zusammen'):t('Pro Gerät'),a.mute_until>Date.now()/1000?t('Stumm bis {0}',stamp(a.mute_until)):'',a.quiet?t('Ruhephase {0} s',a.cooldown):t('{0} in {1} s · Abstand {2} s',a.threshold,a.window,a.cooldown)].filter(Boolean).join(' · ')),row)
+  $('list').append(card)
+ }
+ if(!log.length)$('history').append(element('p',t('Noch keine Alarme.')))
+ for(const item of log){
+  const el=element('article',''),time=element('time',when(item.time)),[label,cls]=statusNames[item.status]||[item.status,'']
+  const chip=make('span','chip '+cls,label);time.title=stamp(item.time)
+  if(item.tries)chip.title=t('{0} Zustellversuche',item.tries)
+  el.append(time,chip,element('b',item.rule),element('span',item.device+(item.count?' · '+t('{0} Treffer',item.count):'')),element('pre',item.raw))
+  if(admin){
+   const ops=make('div','ops')
+   if(!item.acknowledged)ops.append(action(t('Quittieren'),async()=>{try{await api('incidents/'+item.id+'/ack','POST');await rules()}catch(err){fail(err)}},'small'))
+   else ops.append(make('span','chip',t('Quittiert')))
+   if(item.status==='failed')ops.append(action(t('Erneut senden'),async()=>{try{await api('incidents/'+item.id+'/retry','POST');await rules()}catch(err){fail(err)}},'small'))
+   el.append(ops)
+  }
+  $('history').append(el)
+ }
+}
+$('reloadAlerts').onclick=()=>rules().catch(fail)
+$('newRule').onsubmit=async e=>{e.preventDefault();try{const a=proposal();if(!a)return;await api(editing?'rules/'+editing:'rules',editing?'PUT':'POST',a);e.target.hidden=true;await rules()}catch(e){$('result').textContent=e.message}}
+
+let watches=[]
+function inventory(){
+ const q=$('findDevice').value.toLowerCase()
+ $('inventory').replaceChildren()
+ $('deviceTable').classList.toggle('reader',!admin)
+ for(const d of known){
+  if(![d.device,d.source,d.alias].join(' ').toLowerCase().includes(q))continue
+  const row=element('article',''),name=make('div','name')
+  name.append(action(d.device,()=>useDevice(d.device,d.source),'linkish'))
+  if(d.alias){const chip=make('span','chip info-chip',d.alias===d.device?t('Eigener Name'):t('Künftig: {0}',d.alias));chip.title=t('Gerätename für neue Meldungen von {0}',d.source);name.append(chip)}
+  const cell=(cls,label,value)=>{const el=make('span',cls,value);el.dataset.label=label;return el}
+  const age=cell('when',t('Zuletzt'),ago(d.last));age.title=stamp(d.last)
+  row.append(name,make('code','ip',d.source),cell('num',t('Logs'),number(d.count)),cell('num'+(d.errors?' errs':''),t('Fehler'),number(d.errors)),age)
+  if(admin){
+   const watch=watches.find(w=>w.device===d.device),state=make('span','watch')
+   state.append(watch?make('span','chip '+(watch.silent?'bad':'ok'),watch.silent?t('Keine Meldung'):t('Nach {0} min',watch.minutes)):make('span','when','–'))
+   const ops=make('div','ops')
+   ops.append(action(t('Umbenennen'),()=>rename(d),'small'),action(t('Überwachen'),()=>setWatch(d.device,watch?.minutes),'small'))
+   row.append(state,ops)
+  }
+  $('inventory').append(row)
+ }
+ if(!$('inventory').children.length)$('inventory').append(element('p',known.length?t('Keine Geräte gefunden.'):t('Noch keine Meldungen empfangen.')))
+}
+async function rename(d){
+ const alias=await ask({title:t('Gerät umbenennen'),text:t('Gilt für neue Meldungen von {0}. Leer lassen, um wieder den Namen aus der Meldung zu verwenden.',d.source),label:t('Gerätename'),value:d.alias,maxlength:80,ok:t('Speichern')})
+ if(alias===null)return
+ await api('alias','POST',{source:d.source,alias});await devices()
+}
+async function setWatch(device,minutes){
+ const n=await ask({title:t('Stille überwachen'),text:t('Alarm, wenn {0} so lange keine Meldung sendet. 0 schaltet die Überwachung aus.',device),label:t('Minuten ohne Meldung'),type:'number',min:0,max:10080,value:String(minutes||60),ok:t('Speichern')})
+ if(n===null)return
+ await api('watch','POST',{device,minutes:Number(n)});await devices()
+}
+async function devices(){
+ ;[known,watches]=await Promise.all([api('devices'),admin?api('watch'):Promise.resolve([])])
+ const orphans=watches.filter(w=>!known.some(d=>d.device===w.device))
+ $('watches').replaceChildren()
+ if(orphans.length){
+  const list=make('div','table')
+  for(const w of orphans){
+   const row=element('article',''),info=make('div','name')
+   info.append(element('b',w.device),make('span','chip '+(w.silent?'bad':'ok'),w.silent?t('Keine Meldung'):t('Nach {0} min',w.minutes)))
+   row.append(info,action(t('Ändern'),()=>setWatch(w.device,w.minutes),'small'))
+   list.append(row)
+  }
+  $('watches').append(element('h2',t('Überwachte Geräte ohne gespeicherte Meldungen')),list)
+ }
+ inventory()
+}
+$('findDevice').oninput=inventory
+
+let pendingID=''
+const scopeNames={read:[t('Lesen'),'info-chip'],write:[t('Lesen + Regeln (MCP)'),'warn-chip'],ingest:[t('Einliefern'),'ok']}
+function tiles(d){
+ $('details').replaceChildren()
+ for(const [label,value] of [[t('Version'),d.version],[t('Gespeicherte Meldungen'),number(d.events)],[t('Datenbank'),(d.size/1048576).toFixed(1)+' MiB'],[t('Webhook-Warteschlange'),d.webhook.kind?number(d.pending):t('Aus')],[t('Empfangsfehler seit Start'),number(d.dropped)]]){
+  const el=element('article',label);el.append(element('b',String(value)));$('details').append(el)
+ }
+ $('listen').textContent=t('Syslog über UDP und TCP auf {0}',d.syslog)+(d.tls?t(' · TLS auf {0}',d.tls):'')
+}
+async function systemInfo(){
+ const [d,list,oidc,identities,categoryRules,health,backups]=await Promise.all([api('settings'),api('keys'),api('oidc/config'),api('oidc/users'),api('categories'),api('health'),api('backups')])
+ snapshot=d
+ tiles(d)
+ renderHealth(health,backups)
+ $('receive').elements.senders.value=d.senders
+ $('senderWarn').hidden=!!d.senders
+ notifyState(d)
+ $('settings').elements.days.value=d.days
+ $('sessionSettings').elements.minutes.value=d.sessionMinutes
+ const o=$('oidcSettings').elements
+ o.issuer.value=oidc.issuer;o.clientId.value=oidc.clientId;o.clientSecret.value=''
+ o.clientSecret.placeholder=oidc.hasSecret?t('Gespeichert · leer lassen zum Beibehalten'):t('Noch kein Client-Secret gespeichert')
+ $('oidcDiscovery').hidden=!oidc.issuer
+ $('oidcDiscovery').textContent=oidc.issuer?t('Gespeicherte Discovery-Adresse: {0}',oidc.issuer.replace(/\/$/,'')+'/.well-known/openid-configuration'):''
+ o.redirectUrl.value=oidc.redirectUrl||location.origin+'/api/v1/oidc/callback'
+ $('oidcDisable').hidden=!oidc.issuer
+ $('oidcUsers').replaceChildren()
+ for(const identity of identities){
+  const row=element('article','')
+  row.append(element('b',identity.name),make('span','chip',identity.role==='admin'?t('Administrator'):t('Lesezugriff')),element('code',identity.subject))
+  row.append(action(t('Entfernen'),async()=>{
+   if(!await ask({title:t('Identität entfernen?'),text:t('Die SSO-Anmeldung von {0} wird sofort beendet.',identity.name),ok:t('Entfernen'),danger:true}))return
+   await api('oidc/users','DELETE',{subject:identity.subject});await systemInfo()
+  },'small danger'))
+  $('oidcUsers').append(row)
+ }
+ function renderHealth(health,backups){
+  const available=health.free_bytes??0
+  const problems=health.problems||[]
+  const healthy=health.ok&&available>=512*1048576&&health.pending<100
+  $('healthState').textContent=(healthy?t('Bereit'):t('Prüfung erforderlich'))+' · '+(health.database?t('Datenbank OK'):t('Datenbank Fehler'))+' · '+(health.storage?t('Speicher {0} GiB frei',(available/1073741824).toFixed(1)):t('Speicher Fehler'))+' · '+t('Empfangsfehler seit Start {0}',health.dropped)+' · '+t('Warteschlange {0}',health.pending)
+  $('healthState').className=healthy?'state':'state failed'
+  $('opsProblems').replaceChildren(...problems.map(p=>element('li',t(p.title)+' · '+p.detail+' · '+t('seit {0}',stamp(p.since)))))
+  $('opsProblems').hidden=!problems.length
+  $('backupList').replaceChildren()
+  if(!backups.length)$('backupList').append(element('p',t('Noch keine lokalen Sicherungen.')))
+  for(const b of backups){
+   const row=make('div','row'),link=element('a',t('Herunterladen'))
+   link.href='/api/v1/backups/'+encodeURIComponent(b.name)
+   const name=element('span',backupLabel(b.name)+' · '+(b.size/1048576).toFixed(1)+' MiB');name.title=b.name
+   row.append(name,link,action(t('Wiederherstellen'),async()=>{
+    if(!await ask({title:t('Sicherung wiederherstellen?'),text:t('Alle Änderungen seit {0} gehen verloren. Der Container wird neu gestartet und die Anmeldung kann ungültig werden. Fortfahren?',backupLabel(b.name)),ok:t('Wiederherstellen'),danger:true}))return
+    try{$('backupFeedback').textContent=t('Wiederherstellung vorbereitet. Container startet neu …');await api('backups/restore','POST',{name:b.name});setTimeout(()=>location.reload(),5000)}
+    catch(err){$('backupFeedback').textContent=err.message}
+   },'small'))
+   $('backupList').append(row)
+  }
+ }
+ $('backupNow').onclick=async()=>{
+  $('backupNow').disabled=true
+  try{await api('backups','POST',{});$('backupFeedback').textContent=t('Sicherung erstellt. Kopie außerhalb der NAS aufbewahren.');await systemInfo()}
+  catch(err){$('backupFeedback').textContent=err.message}
+  finally{$('backupNow').disabled=false}
+ }
+ keyList(list)
+ groupList()
+ $('categoryRules').replaceChildren()
+ for(const rule of categoryRules){
+  const row=make('div','row'),pattern=document.createElement('input'),group=document.createElement('select')
+  pattern.value=rule.pattern;pattern.setAttribute('aria-label',t('Suchtext für {0}',rule.pattern));pattern.maxLength=120
+  for(const g of groups)if(g.key!=='other')group.add(new Option(groupName(g.key),g.key))
+  group.value=rule.category;group.setAttribute('aria-label',t('Gruppe für {0}',rule.pattern))
+  row.append(pattern,group,action(t('Speichern'),async()=>{
+   await api('categories/'+rule.id,'PUT',{pattern:pattern.value,category:group.value})
+   await systemInfo();if(!paused)await refresh()
+  },'small'),action(t('Entfernen'),async()=>{
+   if(!await ask({title:t('Gruppenregel entfernen?'),text:t('Die Einordnung vorhandener Meldungen wird neu berechnet.'),ok:t('Entfernen'),danger:true}))return
+   await api('categories/'+rule.id,'DELETE');await systemInfo();if(!paused)await refresh()
+  },'small danger'))
+  $('categoryRules').append(row)
+ }
+ await Promise.all([showSessions(),showAudit()])
+}
+function groupList(){
+ $('groupList').replaceChildren()
+ for(const g of groups){
+  const row=make('div','row'),name=document.createElement('input'),color=document.createElement('select'),swatch=make('span','swatch c-'+g.color)
+  name.value=g.label||groupDefaults[g.key]||'';name.maxLength=40;name.setAttribute('aria-label',t('Name der Gruppe {0}',groupName(g.key)))
+  for(const [key,label] of Object.entries(groupColors))color.add(new Option(label,key))
+  color.value=g.color;color.setAttribute('aria-label',t('Farbe der Gruppe {0}',groupName(g.key)))
+  color.onchange=()=>{swatch.className='swatch c-'+color.value}
+  const label=make('div','groupname');label.append(swatch,name)
+  const count=make('span','when',g.key==='other'?t('Ohne Treffer'):g.rules===1?t('1 Regel'):t('{0} Regeln',g.rules))
+  const save=action(t('Speichern'),async()=>{
+   const typed=name.value.trim(),label=typed===groupDefaults[g.key]?'':typed
+   try{await api('groups/'+g.key,'PUT',{label,color:color.value});$('groupFeedback').textContent=t('Gruppe gespeichert.');await afterGroupChange()}
+   catch(err){$('groupFeedback').textContent=err.message}
+  },'small')
+  const ops=make('div','ops');ops.append(save)
+  if(g.key!=='other')ops.append(action(t('Löschen'),async()=>{
+   const text=g.rules?(g.rules===1?t('Auch die zugehörige Regel wird gelöscht. Betroffene Meldungen werden neu zugeordnet, ohne Treffer landen sie bei „{0}“.',groupName('other')):t('Auch die {0} zugehörigen Regeln werden gelöscht. Betroffene Meldungen werden neu zugeordnet, ohne Treffer landen sie bei „{1}“.',g.rules,groupName('other'))):t('Betroffene Meldungen werden neu zugeordnet.')
+   if(!await ask({title:t('Gruppe „{0}“ löschen?',groupName(g.key)),text,ok:t('Löschen'),danger:true}))return
+   try{await api('groups/'+g.key,'DELETE');$('groupFeedback').textContent=t('Gruppe gelöscht.');await afterGroupChange()}
+   catch(err){$('groupFeedback').textContent=err.message}
+  },'small danger'))
+  row.append(label,color,count,ops)
+  $('groupList').append(row)
+ }
+}
+async function afterGroupChange(){await loadGroups();await systemInfo();if(!paused)await refresh()}
+for(const [key,label] of Object.entries(groupColors))$('groupForm').elements.color.add(new Option(label,key))
+$('groupForm').elements.color.value='teal'
+$('groupForm').onsubmit=async e=>{
+ e.preventDefault()
+ const f=e.target.elements
+ try{
+  await api('groups','POST',{label:f.label.value.trim(),color:f.color.value})
+  e.target.reset();f.color.value='teal'
+  $('groupFeedback').textContent=t('Gruppe angelegt. Jetzt unten eine Erkennungsregel zuordnen.')
+  await afterGroupChange()
+ }catch(err){$('groupFeedback').textContent=err.message}
+}
+async function showSessions(){
+ const list=await api('sessions')
+ $('sessionList').replaceChildren()
+ for(const s of list){
+  const row=make('div','row')
+  row.append(element('span',displayAccount(s.user)+' · '+(s.oidc?'SSO':t('Lokal'))+' · '+(s.role==='admin'?t('Administrator'):t('Lesezugriff'))+' · '+stamp(s.activity)),action(t('Abmelden'),async()=>{
+   if(!await ask({title:t('Sitzung beenden?'),text:t('Die ausgewählte Anmeldung wird sofort ungültig.'),ok:t('Beenden'),danger:true}))return
+   try{await api('sessions/'+s.id,'DELETE');await showSessions()}catch(err){fail(err)}
+  },'small danger'))
+  $('sessionList').append(row)
+ }
+ if(!list.length)$('sessionList').append(element('p',t('Keine aktiven Sitzungen.')))
+}
+function displayAccount(name){
+ return name.startsWith('oidc:')?decodeURIComponent(name.slice(name.lastIndexOf(':')+1)):name
+}
+const auditNames=[['POST alias',t('Gerät umbenannt')],['POST backups',t('Sicherung erstellt')],['POST backups/restore',t('Sicherung wiederhergestellt')],['POST categories',t('Kategorieregel angelegt')],['PUT categories/#',t('Kategorieregel #$1 geändert')],['DELETE categories/#',t('Kategorieregel #$1 gelöscht')],['POST groups',t('Log-Gruppe angelegt')],['PUT groups/#',t('Log-Gruppe geändert')],['DELETE groups/#',t('Log-Gruppe gelöscht')],['POST incidents/#/ack',t('Alarm #$1 quittiert')],['POST incidents/#/retry',t('Alarm #$1 erneut gesendet')],['POST keys',t('API-Schlüssel erstellt')],['DELETE keys/#',t('API-Schlüssel #$1 widerrufen')],['POST oidc/config',t('OIDC-Anmeldung geändert')],['POST oidc/users',t('OIDC-Identität freigegeben')],['DELETE oidc/users',t('OIDC-Identität entfernt')],['POST rules',t('Regel angelegt')],['PUT rules/#',t('Regel #$1 geändert')],['DELETE rules/#',t('Regel #$1 gelöscht')],['POST rules/#/mute',t('Regel #$1 stummgeschaltet')],['POST settings',t('Einstellungen geändert')],['POST test',t('Testbenachrichtigung gesendet')],['POST views',t('Ansicht gespeichert')],['DELETE views/#',t('Ansicht gelöscht')],['POST watch',t('Geräteüberwachung geändert')],['DELETE sessions/#',t('Sitzung abgemeldet')]].map(([k,v])=>{const [m,path]=k.split(' ');return [new RegExp('^'+m+' /api/v1/'+path.replace('#','([^/]+)')+'$'),v]})
+function auditText(action){
+ for(const [re,text] of auditNames)if(re.test(action))return action.replace(re,text)
+ return action
+}
+async function showAudit(){
+ const list=await api('audit')
+ $('auditList').replaceChildren(...list.map(a=>{const el=element('p',stamp(a.time)+' · '+displayAccount(a.user)+' · '+auditText(a.action));el.title=a.action;return el}))
+ if(!list.length)$('auditList').append(element('p',t('Noch keine Einträge.')))
+}
+$('reloadSessions').onclick=()=>showSessions().catch(fail)
+$('reloadAudit').onclick=()=>showAudit().catch(fail)
+$('categoryRule').onsubmit=async e=>{
+ e.preventDefault()
+ const f=e.target.elements
+ try{
+  await api('categories','POST',{pattern:f.pattern.value,category:f.category.value})
+  e.target.reset();await systemInfo();if(!paused)await refresh()
+  $('categoryFeedback').textContent=t('Regel gespeichert und Meldungen neu zugeordnet.')
+ }catch(err){$('categoryFeedback').textContent=err.message}
+}
+function notifyState(d){
+ const f=$('notify').elements,hook=d.webhook
+ for(const radio of f.mode)radio.checked=radio.value===hook.kind
+ f.origin.value=hook.kind==='ha'?hook.origin:''
+ f.url.value=''
+ f.url.placeholder=hook.kind==='custom'?t('Gespeichert: {0}/… · leer lassen zum Beibehalten',hook.origin):'https://example.org/webhook'
+ f.full.checked=!d.redact
+ pendingID='';$('yaml').textContent='';$('haPreview').hidden=true;$('haWizard').open=hook.kind!=='ha'
+ $('endpoint').textContent=hook.kind==='ha'?t('Aktiv · Home Assistant unter {0}',hook.origin):hook.kind==='custom'?t('Aktiv · Eigene Adresse bei {0}',hook.origin):t('Aus · Alarme erscheinen nur im Alarmverlauf.')
+ $('testHook').hidden=!hook.kind
+ notifyMode()
+}
+function notifyMode(){
+ const f=$('notify').elements,mode=f.mode.value
+ $('haField').hidden=mode!=='ha';$('customField').hidden=mode!=='custom';$('fullField').hidden=!mode;$('offHint').hidden=!!mode
+ f.origin.required=mode==='ha'
+ f.url.required=mode==='custom'&&snapshot.webhook.kind!=='custom'
+ $('notifyFeedback').textContent=''
+}
+for(const radio of $('notify').elements.mode)radio.onchange=notifyMode
+$('receive').onsubmit=async e=>{
+ e.preventDefault()
+ try{
+  await api('settings','POST',{senders:e.target.elements.senders.value})
+  snapshot=await api('settings');tiles(snapshot)
+  e.target.elements.senders.value=snapshot.senders
+  $('senderWarn').hidden=!!snapshot.senders
+  $('receiveFeedback').textContent=snapshot.senders?t('Gespeichert. Nur diese Absender werden angenommen.'):t('Gespeichert. Alle Absender werden angenommen.')
+ }catch(err){$('receiveFeedback').textContent=err.message}
+}
+$('adoptSenders').onclick=async()=>{
+ try{
+  const list=await api('devices'),field=$('receive').elements.senders
+  const ips=[...new Set([...field.value.split(/[\s,]+/).filter(Boolean),...list.map(d=>d.source)])]
+  if(!ips.length){$('receiveFeedback').textContent=t('Noch keine Absender bekannt.');return}
+  field.value=ips.join('\n')
+  $('receiveFeedback').textContent=t('{0} Absender eingetragen. Prüfen und speichern.',ips.length)
+ }catch(err){$('receiveFeedback').textContent=err.message}
+}
+$('sessionSettings').onsubmit=async e=>{
+ e.preventDefault()
+ try{
+  await api('settings','POST',{sessionMinutes:Number(e.target.elements.minutes.value)})
+  $('sessionFeedback').textContent=t('Gespeichert.')
+  await checkExpiry()
+ }catch(err){$('sessionFeedback').textContent=err.message}
+}
+$('oidcSettings').onsubmit=async e=>{
+ e.preventDefault()
+ const f=e.target.elements
+ try{
+  await api('oidc/config','POST',{issuer:f.issuer.value,clientId:f.clientId.value,clientSecret:f.clientSecret.value,redirectUrl:f.redirectUrl.value})
+  await systemInfo();$('oidcFeedback').textContent=t('SSO gespeichert.')
+ }catch(err){$('oidcFeedback').textContent=err.message}
+}
+$('oidcDisable').onclick=async()=>{
+ if(!await ask({title:t('SSO ausschalten?'),text:t('Alle SSO-Sitzungen werden beendet. Lokale Konten bleiben nutzbar.'),ok:t('Ausschalten'),danger:true}))return
+ try{await api('oidc/config','POST',{disable:true});await systemInfo();$('oidcFeedback').textContent=t('SSO ausgeschaltet.')}catch(err){$('oidcFeedback').textContent=err.message}
+}
+$('oidcUser').onsubmit=async e=>{
+ e.preventDefault()
+ const f=e.target.elements
+ try{await api('oidc/users','POST',{subject:f.subject.value,name:f.name.value,role:f.role.value});e.target.reset();await systemInfo();$('oidcUserFeedback').textContent=t('Identität freigegeben.')}catch(err){$('oidcUserFeedback').textContent=err.message}
+}
+$('notify').onsubmit=async e=>{
+ e.preventDefault()
+ const f=e.target.elements,mode=f.mode.value,current=snapshot.webhook,body={redact:!f.full.checked}
+ try{
+  if(!mode){
+   if(current.kind){
+    if(!await ask({title:t('Benachrichtigung ausschalten?'),text:t('Alarme erscheinen danach nur noch im Alarmverlauf. Noch nicht zugestellte Benachrichtigungen werden verworfen.'),ok:t('Ausschalten'),danger:true}))return
+    body.webhook=''
+   }
+  }else if(mode==='ha'){
+   let origin
+   try{
+    const u=new URL(f.origin.value.trim())
+    if(u.protocol!=='https:'&&!(snapshot.insecure&&u.protocol==='http:'))throw 0
+    origin=u.origin
+   }catch{throw Error(t('Adresse von Home Assistant prüfen, z. B. https://homeassistant.example:8123'))}
+   if(pendingID)body.webhook=origin+'/api/webhook/'+pendingID
+   else if(current.kind!=='ha'||current.origin!==origin){$('haWizard').open=true;throw Error(t('Zuerst die Vorlage erzeugen und in Home Assistant als Automation speichern.'))}
+  }else{
+   const url=f.url.value.trim()
+   if(url)body.webhook=url
+   else if(current.kind!=='custom')throw Error(t('Webhook-Adresse eingeben.'))
+  }
+  await api('settings','POST',body)
+  snapshot=await api('settings');tiles(snapshot);notifyState(snapshot)
+  $('notifyFeedback').textContent=t('Gespeichert.')
+ }catch(err){$('notifyFeedback').textContent=err.message}
+}
+$('testHook').onclick=async()=>{
+ try{await api('test','POST',{});$('notifyFeedback').textContent=t('Testnachricht eingereiht. Sie wird in wenigen Sekunden zugestellt.')}
+ catch(e){$('notifyFeedback').textContent=e.message}
+}
+$('generate').onclick=async()=>{
+ if(snapshot.webhook.kind==='ha'&&!pendingID&&!await ask({title:t('Neue Webhook-ID erzeugen?'),text:t('Nach dem Speichern sendet LogPort an die neue ID. Eine bestehende Automation mit der alten ID erhält dann nichts mehr.'),ok:t('Neue ID erzeugen')}))return
+ pendingID=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('')
+ $('yaml').textContent=[
+ 'alias: '+t('DS LogPort – Alarme'),
+ 'triggers:',
+ '  - trigger: webhook',
+ '    webhook_id: "'+pendingID+'"',
+ '    allowed_methods: [POST]',
+ '    local_only: true',
+ 'actions:',
+ '  - action: persistent_notification.create',
+ '    data:',
+ '      title: "DS LogPort · {{ trigger.json.rule }}"',
+ '      message: "{{ trigger.json.device }} · {{ trigger.json.message | truncate(300) }}"',
+ 'mode: queued',
+ 'max: 20'].join('\n')
+ $('haPreview').hidden=false
+ $('notifyFeedback').textContent=t('Vorlage in Home Assistant einfügen, dort speichern und danach hier speichern.')
+}
+$('copyYaml').onclick=()=>copy($('yaml').textContent,$('copyYaml'))
+function keyList(list){
+ $('keyList').replaceChildren()
+ if(!list.length)$('keyList').append(make('p','hint',t('Noch keine Schlüssel. Für die Weboberfläche wird keiner benötigt.')))
+ for(const k of list){
+  const row=element('article',''),who=make('div','who'),title=make('div','rulehead'),[label,cls]=scopeNames[k.scope]||[k.scope,'']
+  title.append(element('b',k.name),make('span','chip '+cls,label))
+  who.append(title,element('span',t('Erstellt am {0}',new Date(k.created*1000).toLocaleDateString(locale))+' · '+(k.used?t('zuletzt genutzt {0}',ago(k.used)):t('noch nicht genutzt'))))
+  row.append(who,action(t('Widerrufen'),async()=>{
+   if(!await ask({title:t('Schlüssel widerrufen?'),text:t('„{0}“ funktioniert sofort nicht mehr. Das lässt sich nicht rückgängig machen.',k.name),ok:t('Widerrufen'),danger:true}))return
+   await api('keys/'+k.id,'DELETE')
+   $('keyResult').hidden=true;$('newKeyValue').textContent=$('keyUsage').textContent=''
+   keyList(await api('keys'))
+  },'small danger'))
+  $('keyList').append(row)
+ }
+}
+$('newKey').onsubmit=async e=>{
+ e.preventDefault()
+ const form=e.target,b=form.querySelector('button'),p=Object.fromEntries(new FormData(form)),base=location.origin
+ b.disabled=true
+ try{
+  const created=(await api('keys','POST',p)).key,auth='Authorization: Bearer '+created
+  form.reset()
+  $('newKeyValue').textContent=created
+  $('keyUsage').textContent=p.scope==='ingest'
+   ?'curl -X POST '+base+'/api/v1/ingest \\\n  -H "'+auth+'" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"device":"Backup","severity":6,"message":"'+t('Sicherung abgeschlossen')+'"}\''
+   :(p.scope==='read'?'curl -H "'+auth+'" "'+base+'/api/v1/events?limit=20"\n\n':'')+t('MCP-Server (Streamable HTTP): {0}',base+'/mcp')+'\nHeader: '+auth
+  $('keyResult').hidden=false
+  keyList(await api('keys'))
+ }catch(err){fail(err)}finally{b.disabled=false}
+}
+$('copyKey').onclick=()=>copy($('newKeyValue').textContent,$('copyKey'))
+$('settings').onsubmit=async e=>{
+ e.preventDefault();const days=Number(e.target.elements.days.value)
+ if(days<snapshot.days&&!await ask({title:t('Aufbewahrung verkürzen?'),text:t('Meldungen und Alarme, die älter als {0} Tage sind, werden bei der nächsten stündlichen Bereinigung dauerhaft gelöscht.',days),ok:t('Verkürzen'),danger:true}))return
+ try{await api('settings','POST',{days});snapshot.days=days;$('feedback').textContent=t('Gespeichert.')}catch(err){$('feedback').textContent=err.message}
+}
+function resetSystem(){
+ pendingID='';$('yaml').textContent='';$('haPreview').hidden=true
+ $('newKey').reset();$('keyResult').hidden=true;$('newKeyValue').textContent=$('keyUsage').textContent=''
+ $('inviteResult').hidden=true;$('invitation').textContent=''
+ for(const id of ['feedback','notifyFeedback','receiveFeedback','error'])$(id).textContent=''
+}
+const panels={feed:'live',hosts:'devices',alerts:'rules',members:'management',config:'system'}
+for(const [id,panel] of Object.entries(panels)){
+ $(id).onclick=()=>{
+  clearTimeout(timer);version++
+  for(const name of Object.keys(panels)){$(name).classList.toggle('selected',name===id);name===id?$(name).setAttribute('aria-current','page'):$(name).removeAttribute('aria-current')}
+  for(const name of Object.values(panels))$(name).hidden=name!==panel
+  $('account').open=false
+  resetSystem()
+  window.scrollTo(0,0)
+  if(id==='members')users().catch(fail)
+  else if(id==='alerts')rules().catch(fail)
+  else if(id==='hosts')devices().catch(fail)
+  else if(id==='config')systemInfo().catch(fail)
+  else refresh().catch(syncFail)
+ }
+}
+setInterval(()=>{if(!busy&&!paused&&!document.hidden&&!$('live').hidden&&$('login').hidden)refresh().catch(syncFail)},4000)
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js')
+
+let setup={},user=''
+const auth=(path,data)=>api('auth/'+path,'POST',data)
+function show(id){
+ for(const el of $('login').children){
+  el.hidden=el.id!==id
+  for(const field of el.querySelectorAll('input')){
+   if(field.closest('#inviteLabel') && $('inviteLabel').hidden)continue
+   field.disabled=el.hidden
+  }
+ }
+ $('error').textContent=''
+}
+function submit(id,action){
+ $(id).onsubmit=async e=>{
+  e.preventDefault()
+  const b=e.submitter||$(id).querySelector('button')
+  b.disabled=true
+  $('notice').textContent=$('error').textContent=''
+  try{await action(Object.fromEntries(new FormData($(id))))}
+  catch(err){fail(err)}
+  finally{b.disabled=false}
+ }
+}
+$('start').onclick=()=>show('enroll')
+document.querySelectorAll('.cancel').forEach(b=>b.onclick=()=>location.reload())
+function session(data){
+ user=data.name;authenticated=true
+ admin=data.role==='admin'
+ $('config').hidden=$('alerts').hidden=$('members').hidden=!admin
+ $('who').textContent=user
+ $('avatar').textContent=user.slice(0,1)
+ $('role').textContent=t('Angemeldet als {0}',user)+' · '+(admin?t('Administrator'):t('Lesezugriff'))
+ $('change').hidden=!!data.oidcSession
+ loadGroups().catch(fail).finally(()=>loadViews().catch(fail))
+ if(data.expires)scheduleExpiry(data.expires)
+ else auth('status',{}).then(s=>scheduleExpiry(s.expires)).catch(fail)
+}
+document.addEventListener('click',e=>{if($('account').open&&!$('account').contains(e.target))$('account').open=false})
+async function begin(p){
+ const data=await auth('begin',p)
+ setup={name:p.name,ticket:data.ticket}
+ $('qr').src='data:image/png;base64,'+data.qr
+ $('seed').textContent=data.secret
+ $('enroll').reset()
+ show('verify')
+}
+$('forgotLink').onclick=()=>show('forgot')
+$('lostLink').onclick=()=>show('lost')
+let challengeTimeout
+function backToLogin(){
+ clearTimeout(challengeTimeout)
+ $('challenge').reset()
+ $('password').value=''
+ show('signin')
+ $('password').focus()
+}
+$('backToLogin').onclick=backToLogin
+$('signin').onsubmit=e=>{
+ e.preventDefault()
+ show('challenge')
+ $('totp').focus()
+ challengeTimeout=setTimeout(backToLogin,120000)
+}
+submit('challenge',async p=>{
+ const name=$('username').value,password=$('password').value
+ $('totp').value=''
+ const data=await auth('login',{name,password,code:p.totp})
+ clearTimeout(challengeTimeout)
+ $('signin').reset()
+ session(data);await refresh()
+})
+submit('forgot',async p=>{
+ if(p.newPassword!==p.repeat)throw Error(t('Passwörter stimmen nicht überein.'))
+ const data=await auth('forgot',{name:p.name,code:p.code,recovery:p.recovery,newPassword:p.newPassword})
+ $('forgot').reset();$('signin').reset()
+ session(data)
+ $('recovery').textContent=data.recovery
+ show('backup')
+})
+submit('lost',async p=>{
+ const data=await auth('replace-authenticator',p)
+ $('lost').reset();$('signin').reset()
+ await begin({name:p.name,invitation:data.reset})
+})
+submit('enroll',begin)
+submit('verify',async p=>{
+ if(p.password!==p.repeat)throw Error(t('Passwörter stimmen nicht überein.'))
+ const data=await auth('finish',{...setup,password:p.password,code:p.code})
+ session(data);setup={};$('verify').reset()
+ $('seed').textContent='';$('qr').removeAttribute('src')
+ $('recovery').textContent=data.recovery
+ show('backup')
+})
+$('saved').onclick=()=>{$('recovery').textContent='';refresh().catch(syncFail)}
+$('logout').onclick=$('logoutMenu').onclick=async()=>{try{await auth('logout',{})}finally{location.reload()}}
+submit('change',async p=>{
+ session(await auth('password',p));$('change').reset();$('notice').textContent=t('Passwort geändert. Andere Sitzungen wurden beendet.')
+})
+submit('invite',async p=>{
+ const data=await auth('invite',p)
+ $('inviteInfo').textContent=t('Einladung für {0} · 15 Minuten gültig. In LogPort „Einladung einlösen“ wählen und diesen Code eingeben.',p.name)
+ $('invitation').textContent=data.invitation
+ $('inviteResult').hidden=false
+ $('invite').elements.name.value=''
+})
+$('copyInvite').onclick=()=>copy($('invitation').textContent,$('copyInvite'))
+async function users(){
+ const list=await auth('users',{})
+ $('users').replaceChildren()
+ for(const u of list){
+  const card=element('article',''),who=make('div','who')
+  who.append(make('span','avatar',u.name.slice(0,1)),element('b',u.name),make('span','chip'+(u.role==='admin'?' info-chip':''),u.role==='admin'?t('Administrator'):t('Lesezugriff')))
+  if(u.name===user)who.append(make('span','me',t('Du')))
+  card.append(who)
+  if(u.name!==user)card.append(action(t('Löschen'),async()=>{
+   if(!await ask({title:t('Konto löschen?'),text:t('Das Konto „{0}“ wird dauerhaft gelöscht und sofort abgemeldet.',u.name),ok:t('Löschen'),danger:true}))return
+   await auth('delete',{name:u.name});await users()
+  },'small danger'))
+  $('users').append(card)
+ }
+}
+async function initialScreen(){
+ const state=await auth('status',{})
+ $('oidcLogin').hidden=!state.oidc
+ if(state.name){session(state);await refresh();return}
+ if(!state.first){show('signin');return}
+ if(!state.allowed)throw Error(t('Die Ersteinrichtung ist von diesem Gerät aus gesperrt.'))
+ $('phase').textContent=t('DS LOGPORT · WILLKOMMEN')
+ $('heading').textContent=t('Admin-Konto anlegen')
+ $('welcome').hidden=false
+ $('inviteLabel').hidden=true
+ $('enroll').elements.invitation.disabled=true
+ $('enroll').querySelector('.cancel').hidden=true
+ $('enroll').querySelector('.primary').textContent=t('Weiter')
+ show('enroll')
+}
+$('oidcLogin').onclick=()=>{location.href='/api/v1/oidc/login'}
+let lastActivity=0,expiryTimer
+function scheduleExpiry(expires){
+ clearTimeout(expiryTimer)
+ if(!expires)return
+ expiryTimer=setTimeout(()=>checkExpiry().catch(fail),Math.max(1000,expires*1000-Date.now()+1000))
+}
+async function checkExpiry(){
+ const state=await auth('status',{})
+ if(!state.name){location.reload();return}
+ scheduleExpiry(state.expires)
+}
+setInterval(()=>{if(authenticated&&!document.hidden)checkExpiry().catch(fail)},30000)
+for(const name of ['pointerdown','keydown','touchstart','wheel'])document.addEventListener(name,()=>{
+ if(!authenticated||Date.now()-lastActivity<60000)return
+ lastActivity=Date.now()
+ auth('activity',{}).then(s=>scheduleExpiry(s.expires)).catch(err=>{lastActivity=0;fail(err)})
+},{passive:true})
+initialScreen().catch(fail)

@@ -1,0 +1,14 @@
+*
+!assets.go
+!go.mod
+!go.sum
+!cmd/
+!cmd/**
+!internal/
+!internal/**
+!web/
+!web/**
+!scripts/
+!scripts/**
+!LICENSE
+!LICENSE.sha256

@@ -1,0 +1,23 @@
+# Local development: builds the image from source and publishes everything on
+# loopback only. For installations use the published image, see README.md.
+name: ds-logport
+services:
+  ds-logport:
+    build: ..
+    image: ds-logport:dev
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 100
+    mem_limit: 256m
+    # Everything else is configured in the web interface under System.
+    # Optional variables (HTTP_ADDR, SYSLOG_ADDR, SETUP_CIDRS): see docs/en/manual.md
+    volumes:
+      - logs:/data
+    ports:
+      - "127.0.0.1:18080:8080"
+      - "127.0.0.1:15514:5514/udp"
+      - "127.0.0.1:15514:5514/tcp"
+volumes:
+  logs:

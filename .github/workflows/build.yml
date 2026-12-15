@@ -1,0 +1,36 @@
+name: Docker
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sha256sum -c LICENSE.sha256
+      - run: node test/i18n/check.mjs
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: SBOM and license policy
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0 app -json -licenses -assert-licenses -std -output raw.cdx.json -main cmd/ds-logport .
+          python3 scripts/sbom.py raw.cdx.json "sbom-$(go env GOARCH).cdx.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom-${{ matrix.runner }}
+          path: sbom-*.cdx.json
+      - run: docker build --pull -t ds-logport:dev .
+      - run: docker compose -f deploy/compose.yaml config -q
+      - run: python3 test/integration/restore.py

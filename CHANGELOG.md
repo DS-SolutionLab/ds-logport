@@ -1,0 +1,47 @@
+# Changelog
+
+All notable changes to DS LogPort. Versions follow [Semantic Versioning](https://semver.org/). Container images are published as `ghcr.io/ds-solutionlab/ds-logport:<version>`.
+
+## [1.0.0] - 2026-12-15
+
+First stable release.
+
+### Added
+
+- English user interface. The language follows the browser and can be switched in the account menu or the footer; German remains available.
+- Versioned database schema with automatic migrations on startup. LogPort refuses to start on a database from a newer release and rejects restores of such backups.
+- Self-monitoring: storage space, database size, dropped messages, notification delivery and missing or failed backups appear as problems in the health check, in the alert history and through the configured notification.
+- Syslog parser for RFC 5424 and RFC 3164, including RFC 3339 timestamps, IPv6 host names and NILVALUE fields. The detail view shows the device clock and warns about clock drift of one minute or more.
+- CycloneDX SBOM per architecture with a license allowlist, attached to every release.
+- Release pipeline that publishes multi-architecture images (amd64, arm64) to GitHub Container Registry.
+- Load test (`test/load/load.py`) and backup/restore end-to-end test (`test/integration/restore.py`).
+- Manual in English and German, troubleshooting guide and measured performance figures.
+
+### Fixed
+
+- Statistics, export and log group reassignment failed with a storage error on larger databases because SQLite could not write temporary files in the read-only container. Temporary files now go to `/data/.tmp`.
+- Storage errors are written to the server log instead of only returning HTTP 500.
+
+### Changed
+
+- Log groups can be renamed, recoloured, deleted and added in the web interface.
+- Repository layout with `cmd/`, `internal/`, `web/`, `deploy/`, `scripts/`, `test/` and `docs/`.
+
+## [0.7.3-alpha] - 2026-12-15
+
+- Design revision of the console and settings, logic fixes and security hardening.
+
+## [0.7.0-alpha] - 2026-12-15
+
+- Log groups, local backups with restore from the web interface, administration of sessions, automatic logout and OIDC single sign-on.
+
+## [0.6.0-alpha] - 2026-12-15
+
+- All settings managed in the web interface and stored in the database; new design.
+
+## [0.5.0-alpha] - 2026-12-15
+
+- Grouped login incidents across devices, webhook message redaction and compact log view.
+- Earlier pre-releases: syslog over UDP, TCP and TLS, accounts with TOTP, device monitoring, alert rules, ingest API and MCP endpoint.
+
+[1.0.0]: https://github.com/DS-SolutionLab/ds-logport/releases/tag/v1.0.0

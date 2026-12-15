@@ -1,0 +1,170 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#020617"><title>DS LogPort</title><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/192.png"><link rel="stylesheet" href="/app.css"><script defer src="/i18n.js"></script><script defer src="/app.js"></script></head>
+<body><header><div class="logo"><img class="brand" src="/brand.svg" alt="DS-SolutionLab"><span class="divider"></span><b class="brandtext">LogPort</b></div>
+<nav id="tabs" aria-label="Hauptmenü">
+<button id="feed" class="selected" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Ereignisse</span></button>
+<button id="hosts"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg><span>Geräte</span></button>
+<button id="alerts" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span>Alarme</span></button>
+<button id="members" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="4"/><path d="M2 21v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2M16 3.1a4 4 0 0 1 0 7.8M22 21v-2a4 4 0 0 0-3-3.9"/></svg><span>Benutzer</span></button>
+<button id="config" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg><span>System</span></button>
+</nav>
+<div class="session"><details id="account"><summary><span class="avatar" id="avatar"></span><span id="who">Konto</span></summary>
+<div class="menu"><p id="role"></p>
+<label id="languageField">Sprache<select id="language"><option value="de" lang="de" translate="no">Deutsch</option><option value="en" lang="en" translate="no">English</option></select></label>
+<form id="change"><b>Passwort ändern</b><label>Aktuelles Passwort<input type="password" name="password" required autocomplete="current-password"></label><label>Neues Passwort<input type="password" name="newPassword" minlength="12" required autocomplete="new-password"></label><label>Frischer Authenticator-Code<input name="code" required inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code"></label><button>Passwort speichern</button></form>
+<p id="notice" role="status"></p><button type="button" id="logoutMenu">Abmelden</button></div></details>
+<button id="logout">Abmelden</button></div></header>
+<main>
+<div class="authlayout" id="authlayout"><aside>
+<small>DS-SOLUTIONLAB &nbsp; / &nbsp; SYSLOG</small>
+<h1>DS <span class="brandtext">LogPort</span></h1>
+<p>Netzwerkereignisse durchsuchen, Geräte im Blick behalten und Alarme gezielt auslösen.</p>
+<svg class="signal" viewBox="0 0 480 150" aria-hidden="true" fill="none" stroke="currentColor">
+<g opacity=".35"><path d="M0 25H480M0 75H480M0 125H480M40 0V150M140 0V150M240 0V150M340 0V150M440 0V150" stroke-dasharray="2 6"/></g>
+<path d="M4 25H102Q115 25 124 35L155 65Q165 75 182 75H470M4 125H102Q115 125 124 115L155 85Q165 75 182 75M4 75H180" opacity=".8"/>
+<path d="M180 75H210L226 48L244 105L260 30L285 121L302 75H360" stroke="#67e8f9" stroke-width="3" stroke-linejoin="round"/>
+<g fill="#38bdf8"><circle cx="40" cy="25" r="5"/><circle cx="86" cy="75" r="5"/><circle cx="40" cy="125" r="5"/></g>
+<circle cx="407" cy="75" r="20" stroke="#f59e0b" opacity=".5"/><circle cx="407" cy="75" r="7" fill="#f59e0b" stroke="none"/></svg>
+</aside><section id="login">
+<form id="signin" hidden><small>DS LOGPORT / KONSOLE</small><h1>Anmelden</h1>
+<label>Benutzername<input id="username" name="username" autocapitalize="off" autocomplete="username" required></label>
+<label>Passwort<input id="password" name="password" type="password" autocomplete="current-password" required></label>
+<button class="primary">Weiter</button><button type="button" id="oidcLogin" hidden>Mit SSO anmelden</button><button type="button" id="forgotLink">Passwort vergessen?</button><button type="button" id="lostLink">Authenticator verloren?</button><button type="button" id="start">Einladung einlösen</button></form>
+<form id="challenge" hidden autocomplete="on">
+<small>DS LOGPORT · 2 VON 2</small><h1>Einmalcode eingeben</h1>
+<label id="otpLabel" for="totp">Einmalcode (TOTP)</label>
+<input id="totp" name="totp" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="6 Ziffern" required>
+<button class="primary">Anmelden</button>
+<button type="button" id="backToLogin">Zurück</button></form>
+<form id="forgot" hidden><h1>Passwort zurücksetzen</h1>
+<label>Benutzername<input name="name" autocomplete="username" autocapitalize="off" required></label>
+<label>Wiederherstellungscode<input name="recovery" type="password" autocomplete="off" required></label>
+<label>Einmalcode (TOTP)<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>
+<label>Neues Passwort<input name="newPassword" minlength="12" placeholder="Mindestens 12 Zeichen" type="password" autocomplete="new-password" required></label>
+<label>Passwort wiederholen<input name="repeat" type="password" autocomplete="new-password" required></label>
+<button class="primary">Passwort zurücksetzen</button><button type="button" class="cancel">Zurück</button></form>
+<form id="lost" hidden><h1>Authenticator ersetzen</h1>
+<label>Benutzername<input name="name" autocomplete="username" autocapitalize="off" required></label>
+<label>Passwort<input name="password" type="password" autocomplete="current-password" required></label>
+<label>Wiederherstellungscode<input name="recovery" type="password" autocomplete="off" required></label>
+<button class="primary">Neuen Authenticator verbinden</button><button type="button" class="cancel">Zurück</button></form>
+<form id="enroll" hidden><small id="phase">EINLADUNG</small><h1 id="heading">Konto einrichten</h1><p id="welcome" hidden>Wähle deinen Benutzernamen. Anschließend legst du Passwort und Zwei-Faktor-Anmeldung fest.</p>
+<label>Benutzername<input name="name" required autocomplete="username" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{2,39}" placeholder="3 bis 40 Zeichen"></label>
+<label id="inviteLabel">Einladungscode<input name="invitation" type="password" autocomplete="off" required></label>
+<button class="primary">Authenticator einrichten</button><button type="button" class="cancel">Zurück</button></form>
+<form id="verify" hidden><small>ZWEITER FAKTOR</small><h1>Authenticator verbinden</h1>
+<p>Scanne den QR-Code in deiner Authenticator-App oder trage den Schlüssel manuell ein. Die Einrichtung ist fünf Minuten gültig.</p>
+<img id="qr" alt="TOTP-QR-Code"><details><summary>Schlüssel anzeigen</summary><code id="seed"></code></details>
+<label>Neues Passwort<input name="password" type="password" minlength="12" placeholder="Mindestens 12 Zeichen" required autocomplete="new-password"></label>
+<label>Passwort wiederholen<input name="repeat" type="password" required autocomplete="new-password"></label>
+<label>Sechsstelliger Code<input name="code" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required></label>
+<button class="primary">Konto aktivieren</button><button type="button" class="cancel">Abbrechen</button></form>
+<article id="backup" hidden><small>WIEDERHERSTELLUNG</small><h1>Code sicher aufbewahren</h1><p>Speichere diesen Code getrennt von deinem Passwort. Mit diesem Code und deinem Authenticator kannst du dein Passwort zurücksetzen. Mit dem Code und deinem Passwort kannst du den Authenticator ersetzen. Ältere Wiederherstellungscodes sind ungültig. Der Code wird nur hier angezeigt.</p><code id="recovery"></code><button class="primary" id="saved">Code gesichert · Weiter</button></article>
+</section></div>
+<p id="error" role="alert"></p>
+<section id="consoleView" hidden>
+<section id="live"><div class="pagehead"><div><h1>Übersicht</h1><p class="sub">Letzte 24 Stunden · <span id="stamp">wird geladen …</span></p></div></div>
+<div class="kpis"><article><span>Logs · 24 h</span><strong id="total"></strong></article><article><span>Geräte · 24 h</span><strong id="count"></strong></article><article><span>Fehler · 24 h</span><strong id="errors"></strong></article><article id="queueCard"><span>Webhook-Warteschlange</span><strong id="pending"></strong></article></div>
+<div class="charts"><article class="card trend"><div class="cardhead"><b>Verlauf · 24 h</b><small id="severity"></small></div>
+<canvas id="chart" role="img" aria-label="Ereignisse pro Stunde"></canvas>
+<div class="axis"><span>−24 h</span><span>−12 h</span><span>Jetzt</span></div>
+<details><summary id="peak"></summary><div id="hours"></div></details>
+</article><article class="card ranking"><div class="cardhead"><b>Top-Sender</b><small>24 h</small></div><div id="sources"></div></article></div>
+<div class="panelhead"><div class="titlerow"><h2>Live-Logs</h2><span id="sync" role="status">Laden …</span></div><div class="row"><button id="compact" class="ghost" aria-pressed="false">Einzeilig</button><button id="pause" aria-pressed="false" title="Automatische Aktualisierung von Übersicht und Logs anhalten">Pausieren</button></div></div>
+<div class="filters"><input type="search" placeholder="Meldungen durchsuchen …" aria-label="Suche" id="query"><select id="device" aria-label="Gerät"><option value="">Alle Geräte</option></select>
+<select id="category" aria-label="Gruppe"><option value="">Alle Gruppen</option></select>
+<select id="level" aria-label="Schweregrad"><option value="">Alle Stufen</option></select>
+<select id="period" aria-label="Zeitraum"><option value="">Alle Zeiten</option><option value="900">Letzte 15 Minuten</option><option value="3600">Letzte Stunde</option><option value="86400">Letzte 24 Stunden</option><option value="604800">Letzte 7 Tage</option><option value="custom">Eigener Zeitraum …</option></select>
+<select id="sortOrder" aria-label="Sortierung"><option value="newest">Neueste zuerst</option><option value="oldest">Älteste zuerst</option></select>
+<select id="savedViews" aria-label="Gespeicherte Ansicht"><option value="">Gespeicherte Ansichten</option></select></div>
+<div class="range" id="range" hidden><label>Von<input id="fromTime" type="datetime-local"></label><label>Bis<input id="toTime" type="datetime-local"></label><p class="hint">Bis leer lassen, um bis jetzt zu suchen.</p></div>
+<div class="actions"><button id="clear" class="ghost">Filter löschen</button><button id="saveView" class="ghost">Ansicht speichern</button><button id="deleteView" class="ghost danger" hidden>Ansicht löschen</button><span id="volume"></span>
+<details class="export" id="exportMenu"><summary>Exportieren</summary><div class="pop"><p>Angezeigte Einträge</p><div class="row"><button id="csv">CSV</button><button id="json">JSON</button></div><p>Alle Treffer des Filters · max. 10.000</p><div class="row"><button id="allCsv">CSV</button><button id="allJson">JSON</button></div></div></details></div>
+<div id="items"></div><button id="more">Ältere laden</button></section>
+
+<section id="devices" hidden><div class="pagehead"><div><h1>Geräte</h1><p class="sub">Absender und Gerätenamen aus den gespeicherten Meldungen. Ein Klick auf den Namen zeigt die Logs.</p></div><input type="search" id="findDevice" placeholder="Gerät oder IP-Adresse" aria-label="Gerät suchen"></div>
+<div class="table" id="deviceTable"><div class="thead devrow"><span>Gerät</span><span>Absender</span><span class="num">Logs</span><span class="num">Fehler</span><span>Zuletzt</span><span>Überwachung</span><span></span></div><div id="inventory"></div></div><div id="watches"></div></section>
+
+<section id="rules" hidden><div class="pagehead"><div><h1>Alarme</h1><p id="status" class="sub"></p></div><div class="row"><button id="loginRule">Vorlage: Fehlanmeldungen</button><button id="addRule" class="primary">Neue Regel</button></div></div>
+<form id="newRule" class="card" hidden><div class="cardhead"><h2 id="editorTitle">Neue Regel</h2><button type="button" id="cancelRule" class="ghost">Schließen</button></div>
+<div class="fields"><label>Regelname<input name="name" required maxlength="100" placeholder="VPN getrennt"></label><label>Gerät<input name="device" maxlength="255" list="known" placeholder="Alle Geräte"></label>
+<label>Suchmuster<input name="match" maxlength="256" placeholder="Verbindung getrennt"></label><label>Schweregrad<select name="severity" id="ruleLevel"><option value="-1">Alle Stufen</option></select></label></div>
+<div class="fields three"><label>Treffer bis zum Alarm<input type="number" name="threshold" min="1" max="1000" value="1" required></label>
+<label>Zeitfenster in Sekunden<input type="number" name="window" min="1" max="86400" value="60" required></label>
+<label><span id="cooldownLabel">Alarmabstand in Sekunden</span><input type="number" name="cooldown" min="10" max="86400" value="300" required></label></div>
+<fieldset class="options"><legend>Optionen</legend>
+<label class="check"><input type="checkbox" name="regex">Suchmuster als regulärer Ausdruck</label>
+<label class="check"><input type="checkbox" name="device_regex">Gerätename als regulärer Ausdruck</label>
+<label class="check"><input type="checkbox" name="shared">Alle passenden Geräte zusammen zählen</label>
+<label class="check"><input type="checkbox" name="quiet">Erst nach einer Ruhephase erneut alarmieren</label></fieldset>
+<p id="quietHint" class="hint" hidden>Der erste Treffer löst sofort aus. Jeder weitere startet die Ruhephase neu. Bei anhaltenden Treffern folgt nach einer Woche eine Erinnerung.</p>
+<datalist id="known"></datalist><p class="hint">Text oder Schweregrad angeben. Der Schweregrad schließt dringendere Meldungen ein.</p>
+<div class="formfoot"><button type="button" id="preview">24 h simulieren</button><output id="result"></output><button class="primary">Speichern</button></div></form>
+<h2 class="section">Regeln</h2><div id="list"></div><div class="panelhead"><h2>Alarmverlauf</h2><button id="reloadAlerts" class="ghost">Aktualisieren</button></div><div id="history"></div></section>
+
+<section id="management" hidden><div class="pagehead"><div><h1>Benutzer</h1><p class="sub">Jedes Konto meldet sich mit Passwort und Authenticator-App an.</p></div></div>
+<div class="split"><div id="users" class="table"></div>
+<form id="invite" class="card"><h2>Konto einladen</h2><label>Benutzername<input name="name" placeholder="z. B. anna" required autocapitalize="off" aria-label="Neuer Benutzername"></label><label>Rolle<select name="role" aria-label="Rolle"><option value="reader">Lesezugriff</option><option value="admin">Administrator</option></select></label><button class="primary">Einladung erstellen</button>
+<div id="inviteResult" hidden><p id="inviteInfo"></p><code id="invitation"></code><button type="button" id="copyInvite">Code kopieren</button></div></form></div></section>
+
+<section id="system" hidden><div class="pagehead"><div><h1>System</h1><p class="sub">Alle Einstellungen werden hier verwaltet und in der Datenbank gespeichert.</p></div><nav class="jump" aria-label="Bereiche"><button type="button" data-jump="groupReceive">Empfang</button><button type="button" data-jump="groupData">Daten</button><button type="button" data-jump="groupAccess">Zugang</button></nav></div>
+<div id="details"></div>
+
+<h2 class="group" id="groupReceive">Empfang und Benachrichtigung</h2>
+<div class="sections">
+<form id="receive" class="card"><h2>Syslog-Empfang</h2><p id="listen" class="hint"></p>
+<label>Erlaubte Absender<textarea name="senders" rows="3" spellcheck="false" placeholder="Leer lassen, um alle Absender anzunehmen"></textarea></label>
+<p class="hint">IP-Adressen oder Netze, getrennt durch Komma oder Zeilenumbruch, z. B. <code>10.0.0.0/16, 192.168.1.20</code>. Meldungen anderer Absender werden verworfen.</p>
+<p id="senderWarn" class="alertnote" hidden>Ohne Liste kann jeder im Netz Meldungen unter beliebigem Gerätenamen einliefern. Übernimm die bisherigen Absender und prüfe die Liste vor dem Speichern.</p>
+<div class="formfoot"><output id="receiveFeedback"></output><button type="button" id="adoptSenders">Bekannte Absender übernehmen</button><button class="primary">Speichern</button></div></form>
+<form id="notify" class="card"><h2>Benachrichtigung</h2><p id="endpoint" class="state"></p>
+<div class="segmented" role="radiogroup" aria-label="Ziel"><label><input type="radio" name="mode" value="">Aus</label><label><input type="radio" name="mode" value="ha">Home Assistant</label><label><input type="radio" name="mode" value="custom">Eigene URL</label></div>
+<div id="haField"><label>Adresse von Home Assistant<input name="origin" type="url" autocomplete="off" placeholder="https://homeassistant.example:8123"></label>
+<details id="haWizard"><summary>Webhook-ID und Automation erzeugen</summary>
+<p class="hint">Die Vorlage legt in Home Assistant eine Benachrichtigung an und enthält eine geheime Webhook-ID. Füge sie unter Einstellungen › Automationen › Neue Automation im YAML-Editor ein und speichere danach hier.</p>
+<button type="button" id="generate">Vorlage erzeugen</button>
+<div id="haPreview" hidden><pre id="yaml"></pre><button type="button" id="copyYaml">Vorlage kopieren</button></div></details></div>
+<p id="offHint" class="hint">Alarme bleiben im Alarmverlauf sichtbar. Für Push-Benachrichtigungen Home Assistant oder eine eigene Webhook-URL wählen.</p>
+<label id="customField">Webhook-URL<input name="url" type="url" autocomplete="off" spellcheck="false"></label>
+<div id="fullField"><label class="check"><input type="checkbox" name="full">Logtext mitsenden</label><p class="hint">Ohne Haken enthält die Nachricht nur Regelname und Gerät.</p></div>
+<div class="formfoot"><button type="button" id="testHook">Test senden</button><output id="notifyFeedback"></output><button class="primary">Speichern</button></div></form>
+<details class="card wide" id="categoryEditor"><summary><h2>Log-Gruppen und Erkennungsregeln</h2><span class="hint">Gruppen anlegen, umbenennen, einfärben und Meldungen per Suchtext zuordnen</span></summary>
+<h3>Gruppen</h3><div id="groupList"></div><form id="groupForm" class="inline"><label>Neue Gruppe<input name="label" required maxlength="40" placeholder="z. B. Sicherungen"></label><label>Farbe<select name="color"></select></label><button>Gruppe anlegen</button></form><output id="groupFeedback"></output>
+<h3>Erkennungsregeln</h3><p class="hint">Die erste passende Textregel gewinnt. Änderungen ordnen auch vorhandene Meldungen neu zu. Ohne Treffer: Sonstige.</p><div id="categoryRules"></div><form id="categoryRule" class="inline"><label>Suchtext<input name="pattern" required minlength="2" maxlength="120" placeholder="z. B. login"></label><label>Gruppe<select name="category"></select></label><button>Regel hinzufügen</button></form><output id="categoryFeedback"></output></details>
+</div>
+
+<h2 class="group" id="groupData">Daten und Sicherung</h2>
+<div class="sections">
+<form id="settings" class="card"><h2>Aufbewahrung</h2><label>Protokolle und Alarme in Tagen<input name="days" type="number" min="1" max="3650" required></label>
+<p class="hint">Die Bereinigung läuft stündlich. Bei einer Verkürzung werden ältere Einträge dauerhaft gelöscht.</p>
+<div class="formfoot"><output id="feedback"></output><button class="primary">Speichern</button></div></form>
+<section class="card"><div class="cardhead"><h2>Betriebszustand und Sicherungen</h2><button id="backupNow" class="small">Jetzt sichern</button></div><p id="healthState" class="state" role="status">Prüfe …</p><ul id="opsProblems" class="problems" hidden></ul><output id="backupFeedback"></output><div id="backupList" class="list"></div><p class="hint">LogPort prüft sich jede Minute selbst (Speicher, Datenbank, Empfang, Zustellung, Sicherung) und meldet Probleme im Alarmverlauf und über die eingerichtete Benachrichtigung. Sicherung täglich um 02:00 UTC, maximal 14 Sicherungen im Daten-Volume. Archive enthalten Datenbank und Datenschlüssel. Gegen einen Ausfall der NAS hilft nur eine zusätzliche externe Kopie. Eine Wiederherstellung startet den Container neu.</p></section>
+</div>
+
+<h2 class="group" id="groupAccess">Zugang und Sicherheit</h2>
+<div class="sections">
+<form id="sessionSettings" class="card"><h2>Anmeldung</h2><label>Automatisch abmelden nach Inaktivität (Minuten)<input name="minutes" type="number" min="1" max="10080" required></label><p class="hint">Standard: 480 Minuten (8 Stunden). Ein Neustart beendet aktive Sitzungen nicht.</p><div class="formfoot"><output id="sessionFeedback"></output><button class="primary">Speichern</button></div></form>
+<section class="card"><div class="cardhead"><h2>Aktive Sitzungen</h2><button id="reloadSessions" class="ghost small">Aktualisieren</button></div><div id="sessionList" class="list"></div></section>
+<section class="card wide"><h2>Single Sign-on (OIDC)</h2>
+<p class="hint">Lokale Konten bleiben nutzbar. Nur hier freigegebene OIDC-Identitäten können sich anmelden. Der Anbieter muss HTTPS und den Authorization-Code-Flow mit PKCE unterstützen.</p>
+<form id="oidcSettings"><div class="fields">
+<div class="full"><label>Issuer- oder Well-Known-URL<input name="issuer" type="url" placeholder="https://sso.example/webman/sso" required></label>
+<p class="hint">Eine Well-Known-URL wird beim Speichern auf den Issuer gekürzt.</p>
+<p class="hint" id="oidcDiscovery" hidden></p></div>
+<label>Client-ID<input name="clientId" required autocomplete="off"></label>
+<label>Client-Secret<input name="clientSecret" type="password" autocomplete="new-password" placeholder="Leer lassen, um gespeicherten Wert beizubehalten"></label>
+<div class="full"><label>Rücksprungadresse<input name="redirectUrl" type="url" required></label><p class="hint">Diese Adresse in der Anbieter-App eintragen. Das Client-Secret wird verschlüsselt gespeichert.</p></div></div>
+<div class="formfoot"><button type="button" id="oidcDisable" class="danger">SSO ausschalten</button><output id="oidcFeedback"></output><button class="primary">SSO speichern</button></div></form>
+<h3>Freigegebene Identitäten</h3><div id="oidcUsers"></div>
+<p class="hint">Ist eine Identität noch nicht freigegeben, zeigt ein erfolgreicher SSO-Anmeldeversuch ihr Subject zur Übernahme an.</p>
+<form id="oidcUser" class="inline"><label>Subject (sub) des Anbieters<input name="subject" required maxlength="255" autocomplete="off"></label><label>Anzeigename<input name="name" required maxlength="80"></label><label>Rolle<select name="role"><option value="reader">Lesezugriff</option><option value="admin">Administrator</option></select></label><button>Identität freigeben</button></form><output id="oidcUserFeedback"></output>
+</section>
+<section id="keys" class="card wide"><h2>Zugriffsschlüssel</h2><p class="hint">Für Skripte, Home Assistant oder KI-Assistenten über MCP. Der Schlüssel wird nur einmal angezeigt.</p>
+<div id="keyList"></div>
+<form id="newKey" class="inline"><label>Name<input name="name" required maxlength="80" placeholder="z. B. Monitoring-Skript"></label><label>Berechtigung<select name="scope"><option value="read">Lesen · REST und MCP</option><option value="write">Lesen und Regeln anlegen · MCP</option><option value="ingest">Meldungen einliefern · REST</option></select></label><button class="primary">Schlüssel erzeugen</button></form>
+<div id="keyResult" hidden><p class="state">Neuer Schlüssel · jetzt kopieren, er wird nicht erneut angezeigt.</p><div class="secret"><code id="newKeyValue"></code><button type="button" id="copyKey">Kopieren</button></div><pre id="keyUsage"></pre></div></section>
+<section class="card wide"><div class="cardhead"><h2>Administrationsprotokoll</h2><button id="reloadAudit" class="ghost small">Aktualisieren</button></div><div id="auditList" class="list scroll"></div></section>
+</div>
+</section>
+</section>
+<dialog id="modal"><form method="dialog"><h2 id="modalTitle"></h2><p id="modalText"></p><label id="modalField"><span id="modalLabel"></span><input id="modalInput" autocomplete="off"></label><div class="formfoot"><button value="cancel" formnovalidate>Abbrechen</button><button value="ok" class="primary" id="modalOk">OK</button></div></form></dialog>
+<footer><a href="/license" target="_blank" rel="noopener">DS LogPort · Lizenz</a> <span> / </span> <a href="/inter-license.txt">Schriftart Inter</a> <span> / </span> <button type="button" id="langToggle" lang="en" translate="no">English</button></footer></main></body></html>

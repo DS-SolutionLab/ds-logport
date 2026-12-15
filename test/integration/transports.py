@@ -1,0 +1,39 @@
+"""Smoke test for TLS, token separation, JSON ingest and persistence."""
+import json, os, secrets, ssl, socket, subprocess, tempfile, time, urllib.request, urllib.error
+from pathlib import Path
+def run(*cmd):
+    return subprocess.check_output(cmd,text=True).strip()
+def docker(*cmd):
+    return run('docker',*cmd)
+def request(path,key,data=None):
+    req=urllib.request.Request(url+path, data=json.dumps(data).encode() if data else None,headers={'Content-Type':'application/json','Authorization':'Bearer '+key})
+    try:
+        with urllib.request.urlopen(req,timeout=4) as r:
+            return r.status,r.read()
+    except urllib.error.HTTPError as error:
+        return error.code,b''
+with tempfile.TemporaryDirectory() as d:
+    key=secrets.token_hex(32)
+    read=secrets.token_hex(32)
+    os.environ.update(INGEST_TOKEN=key,READ_TOKEN=read)
+    run('openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost','-keyout',d+'/key','-out',d+'/cert')
+    Path(d+'/key').chmod(0o644)
+    name=docker('run','-d','--rm','--read-only','--cap-drop=ALL','-v','/data','-v',d+':/tls:ro','-p','127.0.0.1::8080','-p','127.0.0.1::6514','-e','READ_TOKEN','-e','INGEST_TOKEN','-e','SYSLOG_TLS_ADDR=:6514','-e','SYSLOG_CERT_FILE=/tls/cert','-e','SYSLOG_KEY_FILE=/tls/key',os.getenv('LOGPORT_IMAGE','ds-logport:dev'))
+    try:
+        url='http://127.0.0.1:'+docker('port',name,'8080/tcp').split(':')[-1]
+        ctx=ssl.create_default_context(cafile=d+'/cert')
+        with socket.create_connection(('127.0.0.1',int(docker('port',name,'6514/tcp').split(':')[-1]))) as tcp:
+            with ctx.wrap_socket(tcp,server_hostname='localhost') as s:
+                msg=b'<11>AP-Demo first\nsecond'
+                s.sendall(str(len(msg)).encode()+b' '+msg)
+        data={'device':'router-demo','message':'test','severity':4}
+        assert request('/api/v1/ingest',read,data)[0]==401
+        assert request('/api/v1/stats',key)[0]==401
+        assert request('/api/v1/ingest',key,data)[0]==204
+        time.sleep(.4)
+        logs=json.loads(request('/api/v1/events',read)[1])
+        assert len(logs)==2 and any(e['raw']==msg.decode() for e in logs)
+        assert any(e['device']=='router-demo' and e['level']==4 for e in logs)
+        print('TLS, octet counting, JSON, token isolation OK')
+    finally:
+        docker('rm','-f',name)
