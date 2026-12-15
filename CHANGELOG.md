@@ -2,6 +2,16 @@
 
 All notable changes to DS LogPort. Versions follow [Semantic Versioning](https://semver.org/). Container images are published as `ghcr.io/ds-solutionlab/ds-logport:<version>`.
 
+## [1.0.1] - 2026-12-15
+
+### Security
+
+- Updated `github.com/go-jose/go-jose/v4` from 4.1.3 to 4.1.9. Older versions could panic or exhaust resources while verifying OIDC ID tokens and JWKs (GHSA-78h2-9frx-2jm8, GHSA-mgcc-cww5-fp2q, GHSA-4w3g-jfj2-cw2q, GHSA-vvm8-gf78-28g4). Only installations with OIDC sign-in enabled were affected.
+
+### Changed
+
+- The `org.opencontainers.image.version` label of the per-architecture images now matches the release version without the `v` prefix.
+
 ## [1.0.0] - 2026-12-15
 
 First stable release.
@@ -44,4 +54,5 @@ First stable release.
 - Grouped login incidents across devices, webhook message redaction and compact log view.
 - Earlier pre-releases: syslog over UDP, TCP and TLS, accounts with TOTP, device monitoring, alert rules, ingest API and MCP endpoint.
 
+[1.0.1]: https://github.com/DS-SolutionLab/ds-logport/releases/tag/v1.0.1
 [1.0.0]: https://github.com/DS-SolutionLab/ds-logport/releases/tag/v1.0.0
