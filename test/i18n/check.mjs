@@ -217,12 +217,12 @@ try{
  const goString=s=>JSON.parse('"'+s+'"')
  const english=new Map([...goRead('internal/app/language.go').matchAll(/^\s*"((?:[^"\\]|\\.)*)":\s*"((?:[^"\\]|\\.)*)",$/gm)].map(m=>[goString(m[1]),goString(m[2])]))
  if(!english.size)throw Error('englishText not found in internal/app/language.go')
- const sprintf=(format,args)=>{let i=0;return format.replace(/%(%|d|s|\.1f)/g,(m,v)=>v==='%'?'%':String(args[i++]))}
+ const sprintf=(format,args,comma)=>{let i=0;return format.replace(/%(%|d|s|\.1f)/g,(m,v)=>v==='%'?'%':v==='.1f'&&comma?String(args[i++]).replace('.',','):String(args[i++]))}
  const sample={'%d':7,'%.1f':'0.4','%s':'anna'}
  const argsOf=format=>[...format.matchAll(/%(d|s|\.1f)/g)].map(m=>sample[m[0]])
  const say=(format,args=argsOf(format))=>{
   if(!english.has(format))problem('server',`say(${show(format)}) has no entry in englishText`)
-  return {de:sprintf(format,args.map(a=>a?.de??a)),en:sprintf(english.get(format)??format,args.map(a=>a?.en??a))}
+  return {de:sprintf(format,args.map(a=>a?.de??a),true),en:sprintf(english.get(format)??format,args.map(a=>a?.en??a))}
  }
  const ops=goRead(goFile),monitors=goRead('internal/app/monitors.go')
  const titles=[...(ops.match(/opsTitles\s*=\s*map\[string\]string\{([\s\S]*?)\n\}/)?.[1]??'').matchAll(/"((?:[^"\\]|\\.)*)"\s*:\s*"((?:[^"\\]|\\.)*)"/g)].map(m=>[m[1],say(goString(m[2]))])
@@ -239,21 +239,27 @@ try{
   cases.push([fixed.de+' · '+normal.de,fixed.en+' · '+normal.en])
  }
  for(const name of watchNames)cases.push([name.de,name.en])
- const app=vm.createContext({localStorage:{getItem:()=>'en',setItem(){}},navigator:{languages:['en-GB'],language:'en-GB'},document:{documentElement:{},title:''},location:{reload(){}}})
- vm.runInContext(i18nSource,app,{filename:'web/i18n.js'})
  const start=appSource.indexOf('const serverWords='),end=appSource.indexOf('\n}\n',appSource.indexOf('function serverText('))
  if(start<0||end<0)throw Error('serverWords/serverText not found in web/app.js')
- vm.runInContext(appSource.slice(start,end+3),app,{filename:'web/app.js'})
- const {serverText,t}=vm.runInContext('({serverText,t})',app)
+ const ui=(stored,languages)=>{
+  const app=vm.createContext({localStorage:{getItem:()=>stored,setItem(){}},navigator:{languages,language:languages[0]},document:{documentElement:{},title:''},location:{reload(){}}})
+  vm.runInContext(i18nSource,app,{filename:'web/i18n.js'})
+  vm.runInContext(appSource.slice(start,end+3),app,{filename:'web/app.js'})
+  return vm.runInContext('({serverText,t})',app)
+ }
+ const {serverText,t}=ui('en',['en-GB']),german=ui('de',['de-DE']).serverText
  const role=goRead('internal/app/accounts.go').match(/"admin": "([^"]+)", "reader": "([^"]+)"/)
  const ruleAudit=goRead('internal/app/writer.go').match(/fmt\.Sprintf\("(Regel[^"]+)"/)
  if(!role||!ruleAudit||!/"Benutzer eingeladen: "\+p\.Name\+" \("/.test(goRead('internal/app/accounts.go'))||!/"Benutzer gelöscht: "\+p\.Name/.test(goRead('internal/app/accounts.go')))throw Error('audit texts changed in accounts.go/writer.go; update this check')
  for(const r of [role[1],role[2]])cases.push([`Benutzer eingeladen: anna (${r})`,t('Benutzer eingeladen: {0} ({1})','anna',t(r))])
  cases.push(['Benutzer gelöscht: anna',t('Benutzer gelöscht: {0}','anna')],[sprintf(goString(ruleAudit[1]),[3,'Link']),t('Regel #{0} „{1}“ angelegt (pausiert)',3,'Link')])
- for(const [de,en] of cases){
+ // Entries stored before 1.0.3 use a decimal point.
+ cases.push([sprintf('Noch %.1f GiB frei',['0.4']),sprintf(english.get('Noch %.1f GiB frei'),['0.4']),sprintf('Noch %.1f GiB frei',['0.4'],true)])
+ for(const [de,en,deShown=de] of cases){
   serverCases++
   const shown=serverText(de)
   if(shown!==en||shown===de)problem('server',`stored ${show(de)} is shown as ${show(shown)}, expected ${show(en)}`)
+  if(german(de)!==deShown)problem('server',`stored ${show(de)} is shown in German as ${show(german(de))}, expected ${show(deShown)}`)
  }
 }catch(err){
  problem('server',`server texts could not be checked: ${err.message}`)

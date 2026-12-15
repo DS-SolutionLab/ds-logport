@@ -27,10 +27,11 @@ async function api(path,method='GET',body){
 const serverWords={'Wenig Speicherplatz':t('Wenig Speicherplatz'),'Datenbank fast voll':t('Datenbank fast voll'),'Meldungen werden verworfen':t('Meldungen werden verworfen'),'Benachrichtigungen werden nicht zugestellt':t('Benachrichtigungen werden nicht zugestellt'),'Sicherung fehlt oder fehlgeschlagen':t('Sicherung fehlt oder fehlgeschlagen'),
  'Die letzte automatische Sicherung ist fehlgeschlagen':t('Die letzte automatische Sicherung ist fehlgeschlagen'),'Seit über 26 Stunden keine neue Sicherung':t('Seit über 26 Stunden keine neue Sicherung'),'Wieder im Normalbereich':t('Wieder im Normalbereich'),
  'Keine Meldungen':t('Keine Meldungen'),'Wieder aktiv':t('Wieder aktiv'),'Administrator':t('Administrator'),'Lesezugriff':t('Lesezugriff')}
+const decimal=n=>Number(String(n).replace(',','.')).toLocaleString(locale,{minimumFractionDigits:1,maximumFractionDigits:1})
 const serverPatterns=[
  [/^Betrieb: (.+) · (.+)$/,(a,b)=>t('Betrieb: {0} · {1}',serverText(a),serverText(b))],
  [/^(.+) · behoben$/,a=>t('{0} · behoben',serverText(a))],
- [/^Noch ([\d.]+) GiB frei$/,n=>t('Noch {0} GiB frei',n)],
+ [/^Noch ([\d.,]+) GiB frei$/,n=>t('Noch {0} GiB frei',decimal(n))],
  [/^(\d+) % der maximalen Größe belegt$/,n=>t('{0} % der maximalen Größe belegt',n)],
  [/^(\d+) seit Start, z\. B\. unbekannter Absender oder Überlast$/,n=>t('{0} seit Start, z. B. unbekannter Absender oder Überlast',n)],
  [/^(\d+) Benachrichtigungen warten auf Zustellung$/,n=>t('{0} Benachrichtigungen warten auf Zustellung',n)],
@@ -38,7 +39,7 @@ const serverPatterns=[
  [/^Benutzer gelöscht: (.+)$/,n=>t('Benutzer gelöscht: {0}',n)],
  [/^Regel #(\d+) „(.+)“ angelegt \(pausiert\)$/,(id,name)=>t('Regel #{0} „{1}“ angelegt (pausiert)',id,name)]]
 function serverText(text){
- if(lang!=='en'||!text)return text
+ if(!text)return text
  if(Object.prototype.hasOwnProperty.call(serverWords,text))return serverWords[text]
  for(const [re,render] of serverPatterns){const m=re.exec(text);if(m)return render(...m.slice(1))}
  return text
@@ -492,7 +493,7 @@ let pendingID=''
 const scopeNames={read:[t('Lesen'),'info-chip'],write:[t('Lesen + Regeln (MCP)'),'warn-chip'],ingest:[t('Einliefern'),'ok']}
 function tiles(d){
  $('details').replaceChildren()
- for(const [label,value] of [[t('Version'),d.version],[t('Gespeicherte Meldungen'),number(d.events)],[t('Datenbank'),(d.size/1048576).toFixed(1)+' MiB'],[t('Webhook-Warteschlange'),d.webhook.kind?number(d.pending):t('Aus')],[t('Empfangsfehler seit Start'),number(d.dropped)]]){
+ for(const [label,value] of [[t('Version'),d.version],[t('Gespeicherte Meldungen'),number(d.events)],[t('Datenbank'),decimal(d.size/1048576)+' MiB'],[t('Webhook-Warteschlange'),d.webhook.kind?number(d.pending):t('Aus')],[t('Empfangsfehler seit Start'),number(d.dropped)]]){
   const el=element('article',label);el.append(element('b',String(value)));$('details').append(el)
  }
  $('listen').textContent=t('Syslog über UDP und TCP auf {0}',d.syslog)+(d.tls?t(' · TLS auf {0}',d.tls):'')
@@ -528,7 +529,7 @@ async function systemInfo(){
   const available=health.free_bytes??0
   const problems=health.problems||[]
   const healthy=health.ok&&available>=512*1048576&&health.pending<100
-  $('healthState').textContent=(healthy?t('Bereit'):t('Prüfung erforderlich'))+' · '+(health.database?t('Datenbank OK'):t('Datenbank Fehler'))+' · '+(health.storage?t('Speicher {0} GiB frei',(available/1073741824).toFixed(1)):t('Speicher Fehler'))+' · '+t('Empfangsfehler seit Start {0}',health.dropped)+' · '+t('Warteschlange {0}',health.pending)
+  $('healthState').textContent=(healthy?t('Bereit'):t('Prüfung erforderlich'))+' · '+(health.database?t('Datenbank OK'):t('Datenbank Fehler'))+' · '+(health.storage?t('Speicher {0} GiB frei',decimal(available/1073741824)):t('Speicher Fehler'))+' · '+t('Empfangsfehler seit Start {0}',health.dropped)+' · '+t('Warteschlange {0}',health.pending)
   $('healthState').className=healthy?'state':'state failed'
   $('opsProblems').replaceChildren(...problems.map(p=>element('li',t(p.title)+' · '+serverText(p.detail)+' · '+t('seit {0}',stamp(p.since)))))
   $('opsProblems').hidden=!problems.length
@@ -537,7 +538,7 @@ async function systemInfo(){
   for(const b of backups){
    const row=make('div','row'),link=element('a',t('Herunterladen'))
    link.href='/api/v1/backups/'+encodeURIComponent(b.name)
-   const name=element('span',backupLabel(b.name)+' · '+(b.size/1048576).toFixed(1)+' MiB');name.title=b.name
+   const name=element('span',backupLabel(b.name)+' · '+decimal(b.size/1048576)+' MiB');name.title=b.name
    row.append(name,link,action(t('Wiederherstellen'),async()=>{
     if(!await ask({title:t('Sicherung wiederherstellen?'),text:t('Alle Änderungen seit {0} gehen verloren. Der Container wird neu gestartet und die Anmeldung kann ungültig werden. Fortfahren?',backupLabel(b.name)),ok:t('Wiederherstellen'),danger:true}))return
     try{$('backupFeedback').textContent=t('Wiederherstellung vorbereitet. Container startet neu …');await api('backups/restore','POST',{name:b.name});setTimeout(()=>location.reload(),5000)}

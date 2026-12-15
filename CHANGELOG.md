@@ -2,6 +2,12 @@
 
 All notable changes to DS LogPort. Versions follow [Semantic Versioning](https://semver.org/). Container images are published as `ghcr.io/ds-solutionlab/ds-logport:<version>`.
 
+## [1.0.3] - 2026-12-15
+
+### Fixed
+
+- German texts use a decimal comma: health problems and notifications (“Noch 0,1 GiB frei”) and the sizes of the database and backups in the interface. Entries stored with a decimal point by earlier versions are shown correctly as well.
+
 ## [1.0.2] - 2026-12-15
 
 ### Added
@@ -66,6 +72,7 @@ First stable release.
 - Grouped login incidents across devices, webhook message redaction and compact log view.
 - Earlier pre-releases: syslog over UDP, TCP and TLS, accounts with TOTP, device monitoring, alert rules, ingest API and MCP endpoint.
 
+[1.0.3]: https://github.com/DS-SolutionLab/ds-logport/releases/tag/v1.0.3
 [1.0.2]: https://github.com/DS-SolutionLab/ds-logport/releases/tag/v1.0.2
 [1.0.1]: https://github.com/DS-SolutionLab/ds-logport/releases/tag/v1.0.1
 [1.0.0]: https://github.com/DS-SolutionLab/ds-logport/releases/tag/v1.0.0

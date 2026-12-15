@@ -87,7 +87,7 @@ func TestNotificationsUseChosenLanguage(t *testing.T) {
 	if !strings.Contains(body, `"rule":"Operations: Low disk space · resolved"`) || !strings.Contains(body, `"message":"2.5 GiB free"`) {
 		t.Fatalf("webhook not in English: %s", body)
 	}
-	if err := db.QueryRow("SELECT rule FROM incidents").Scan(&rule); err != nil || rule != "Betrieb: Wenig Speicherplatz · behoben · Noch 2.5 GiB frei" {
+	if err := db.QueryRow("SELECT rule FROM incidents").Scan(&rule); err != nil || rule != "Betrieb: Wenig Speicherplatz · behoben · Noch 2,5 GiB frei" {
 		t.Fatalf("incident must stay canonical German: %q %v", rule, err)
 	}
 }

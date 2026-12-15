@@ -1,6 +1,9 @@
 package app
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // German texts are canonical: they are stored in the database and translated by the web UI.
 // Webhook notifications are rendered in the language chosen in the settings.
@@ -45,12 +48,24 @@ func (m phrase) in(lang string) string {
 	}
 	args := make([]any, len(m.args))
 	for i, arg := range m.args {
-		if nested, ok := arg.(phrase); ok {
-			arg = nested.in(lang)
+		switch v := arg.(type) {
+		case phrase:
+			arg = v.in(lang)
+		case float64:
+			if lang != "en" {
+				arg = decimalComma(v)
+			}
 		}
 		args[i] = arg
 	}
 	return fmt.Sprintf(format, args...)
+}
+
+// decimalComma prints a float like the given verb, with a German decimal comma.
+type decimalComma float64
+
+func (d decimalComma) Format(f fmt.State, verb rune) {
+	fmt.Fprint(f, strings.Replace(fmt.Sprintf(fmt.FormatString(f, verb), float64(d)), ".", ",", 1))
 }
 
 func validLanguage(lang string) bool { return lang == "de" || lang == "en" }

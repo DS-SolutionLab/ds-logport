@@ -138,6 +138,7 @@ def browser():
             wanted = {'en': ['Low disk space · ', ' GiB free · since ', 'Messages are being dropped · 1 since start, e.g. unknown sender or overload'],
                       'de': ['Wenig Speicherplatz · Noch ', 'Meldungen werden verworfen · 1 seit Start, z. B. unbekannter Absender oder Überlast']}[lang]
             expect_all(f'Operations problems ({lang})', text(p, '#opsProblems'), wanted, GERMAN if lang == 'en' else None)
+            assert re.search({'en': r'· \d+\.\d GiB free', 'de': r'· Noch \d+,\d GiB frei'}[lang], text(p, '#opsProblems')), 'decimal separator'
             wanted = {'en': ['MCP · Rule #1 “Link” created (paused)', 'tester · User invited: anna (Read-only)', 'tester · User deleted: anna'],
                       'de': ['MCP · Regel #1 „Link“ angelegt (pausiert)', 'tester · Benutzer eingeladen: anna (Lesezugriff)', 'tester · Benutzer gelöscht: anna']}[lang]
             audit = '\n'.join(l for l in text(p, '#auditList').splitlines() if re.search(r'Rule|Regel|anna', l))
