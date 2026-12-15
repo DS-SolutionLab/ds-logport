@@ -23,6 +23,7 @@ Builds and tests run in Docker; see [Development and tests](docs/en/manual.md#10
 ```sh
 docker build -t ds-logport:dev .
 python3 test/integration/restore.py
+python3 test/integration/language.py
 docker run --rm -v "$PWD:/work" -w /work node:24-alpine node test/i18n/check.mjs
 ```
 
