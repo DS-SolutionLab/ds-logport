@@ -108,7 +108,7 @@ func exportAPI(api *http.ServeMux) {
 		list, err := collectExport(r.Context(), f)
 		if err != nil {
 			if errors.Is(err, errExportLimit) || errors.Is(err, errExportSize) {
-				http.Error(w, "Export zu gross. Zeitraum oder Filter eingrenzen (maximal 10000 Eintraege oder 16 MiB).", 413)
+				http.Error(w, "export too large", 413)
 			} else {
 				log.Print("export: ", err)
 				http.Error(w, "storage error", 500)

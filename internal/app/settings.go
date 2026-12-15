@@ -55,7 +55,7 @@ func settingsAPI(api *http.ServeMux, reply func(http.ResponseWriter, any, error)
 		cfg.RLock()
 		senders := formatSenders(cfg.senders)
 		cfg.RUnlock()
-		reply(w, map[string]any{"days": days, "size": size, "events": all, "pending": queued, "dropped": dropped.Load(), "webhook": describeWebhook(webhookURL()), "redact": redactMessages(), "senders": senders, "sessionMinutes": sessionMinutes, "insecure": os.Getenv("ALLOW_HTTP_WEBHOOK") == "1", "syslog": bindAddress("SYSLOG_ADDR", ":5514"), "tls": os.Getenv("SYSLOG_TLS_ADDR"), "version": version}, err)
+		reply(w, map[string]any{"days": days, "size": size, "events": all, "pending": queued, "dropped": dropped.Load(), "webhook": describeWebhook(webhookURL()), "redact": redactMessages(), "notifyLang": notifyLanguage(), "senders": senders, "sessionMinutes": sessionMinutes, "insecure": os.Getenv("ALLOW_HTTP_WEBHOOK") == "1", "syslog": bindAddress("SYSLOG_ADDR", ":5514"), "tls": os.Getenv("SYSLOG_TLS_ADDR"), "version": version}, err)
 	})
 	api.HandleFunc("POST /api/v1/settings", func(w http.ResponseWriter, r *http.Request) {
 		var a struct {
@@ -64,8 +64,9 @@ func settingsAPI(api *http.ServeMux, reply func(http.ResponseWriter, any, error)
 			Redact         *bool
 			Senders        *string
 			SessionMinutes *int
+			NotifyLang     *string
 		}
-		if json.NewDecoder(r.Body).Decode(&a) != nil || a.Days != nil && (*a.Days < 1 || *a.Days > 3650) || a.SessionMinutes != nil && (*a.SessionMinutes < 1 || *a.SessionMinutes > 10080) {
+		if json.NewDecoder(r.Body).Decode(&a) != nil || a.Days != nil && (*a.Days < 1 || *a.Days > 3650) || a.SessionMinutes != nil && (*a.SessionMinutes < 1 || *a.SessionMinutes > 10080) || a.NotifyLang != nil && !validLanguage(*a.NotifyLang) {
 			http.Error(w, "invalid", 400)
 			return
 		}
@@ -108,6 +109,9 @@ func settingsAPI(api *http.ServeMux, reply func(http.ResponseWriter, any, error)
 		if err == nil && a.SessionMinutes != nil {
 			_, err = tx.Exec("INSERT OR REPLACE INTO settings VALUES('session_minutes',?)", *a.SessionMinutes)
 		}
+		if err == nil && a.NotifyLang != nil {
+			_, err = tx.Exec("INSERT OR REPLACE INTO settings VALUES('notify_lang',?)", *a.NotifyLang)
+		}
 		if err == nil {
 			err = tx.Commit()
 		}
@@ -117,6 +121,9 @@ func settingsAPI(api *http.ServeMux, reply func(http.ResponseWriter, any, error)
 			}
 			if a.Redact != nil {
 				cfg.redact = *a.Redact
+			}
+			if a.NotifyLang != nil {
+				cfg.lang = *a.NotifyLang
 			}
 			if a.Senders != nil {
 				cfg.senders, _ = parseSenders(senders)
@@ -129,7 +136,7 @@ func settingsAPI(api *http.ServeMux, reply func(http.ResponseWriter, any, error)
 			http.Error(w, "missing", 409)
 			return
 		}
-		body, _ := json.Marshal(map[string]any{"event": "test", "rule": "DS LogPort", "device": "LogPort", "message": "Test", "timestamp": time.Now().UTC()})
+		body, _ := json.Marshal(map[string]any{"event": "test", "rule": "DS LogPort", "device": "LogPort", "message": say("Testbenachrichtigung").in(notifyLanguage()), "timestamp": time.Now().UTC()})
 		res, err := db.Exec("INSERT INTO queue(body,due) SELECT ?,unixepoch() WHERE (SELECT count(*) FROM queue)<10000", string(body))
 		if err == nil {
 			if n, _ := res.RowsAffected(); n == 0 {

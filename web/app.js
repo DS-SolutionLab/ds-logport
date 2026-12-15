@@ -7,15 +7,41 @@ $('langToggle').textContent=languageNames[lang==='de'?'en':'de']
 $('langToggle').lang=lang==='de'?'en':'de'
 $('langToggle').onclick=()=>setLanguage(lang==='de'?'en':'de')
 let paused=false,last=0,version=0,admin=false,authenticated=false
-const reasons={'invalid destination':t('Adresse ungültig. Erlaubt sind vollständige https-Adressen ohne Benutzerdaten.'),'invalid sender range':t('Absender prüfen: IP-Adressen oder Netze wie 10.0.0.0/16.'),'backup from newer release':t('Die Sicherung stammt von einer neueren LogPort-Version. Zuerst LogPort aktualisieren.')}
+const reasons={'invalid destination':t('Adresse ungültig. Erlaubt sind vollständige https-Adressen ohne Benutzerdaten.'),'invalid sender range':t('Absender prüfen: IP-Adressen oder Netze wie 10.0.0.0/16.'),'backup from newer release':t('Die Sicherung stammt von einer neueren LogPort-Version. Zuerst LogPort aktualisieren.'),
+ 'webhook disabled':t('Kein Webhook eingerichtet.'),'missing':t('Kein Webhook eingerichtet.'),'queue full':t('Warteschlange voll. Später erneut versuchen.'),'failed incident with original event required':t('Nur fehlgeschlagene Alarme mit erhaltener Originalmeldung lassen sich erneut senden.'),
+ 'name unavailable':t('Name bereits vergeben'),'restore already pending':t('Wiederherstellung läuft bereits.'),'invalid backup archive':t('Sicherung ungültig.'),'restart unavailable':t('Neustart nicht möglich. Container manuell neu starten.'),
+ 'group name taken':t('Gruppenname bereits vergeben.'),'group limit reached':t('Höchstens 50 Gruppen.'),'fallback group cannot be deleted':t('Die Gruppe „Sonstige“ kann nicht gelöscht werden.'),'group not found':t('Gruppe nicht gefunden. Seite neu laden.'),
+ 'category rule limit':t('Höchstens 200 Erkennungsregeln.'),'category rule not found':t('Erkennungsregel nicht gefunden. Seite neu laden.'),'view name taken':t('Name bereits vergeben'),'view limit reached':t('Höchstens 50 gespeicherte Ansichten.'),
+ 'OIDC not configured':t('SSO ist nicht eingerichtet.'),'OIDC discovery failed':t('SSO-Anbieter nicht erreichbar. Issuer-URL prüfen.'),'OIDC provider unavailable':t('SSO-Anbieter nicht erreichbar. Issuer-URL prüfen.'),'invalid OIDC configuration':t('SSO-Angaben prüfen: Issuer und Rücksprungadresse brauchen HTTPS.'),'too many OIDC requests':t('Zu viele Versuche. Bitte eine Minute warten.'),
+ 'export too large':t('Export zu groß. Zeitraum oder Filter eingrenzen (maximal 10.000 Einträge oder 16 MiB).'),'authentication rate limit capacity exhausted':t('Zu viele Versuche. Bitte eine Minute warten.')}
 async function api(path,method='GET',body){
  const res=await fetch('/api/v1/'+path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
  if(res.status===401&&authenticated&&!path.startsWith('auth/')){location.reload();throw Error(t('Sitzung abgelaufen'))}
  if(!res.ok){
   const detail=(await res.text().catch(()=>'')).trim()
-  throw Error(reasons[detail]||({400:t('Eingaben oder Suchmuster prüfen.'),413:t('Zu viele Treffer. Zeitraum oder Filter eingrenzen (maximal 10.000).'),422:path==='keys'?t('Höchstens 50 aktive Schlüssel.'):path==='backups/restore'?t('Sicherung ungültig.'):t('Name bereits vergeben oder Regelgrenze erreicht.'),401:t('Zugangsdaten oder Code ungültig. Verwende einen frischen Code.'),429:t('Zu viele Versuche. Bitte eine Minute warten.'),403:t('Keine Berechtigung'),409:path==='auth/invite'?t('Name bereits vergeben'):path==='backups/restore'?t('Wiederherstellung läuft bereits.'):detail||t('Kein Webhook eingerichtet.')})[res.status]||t('Anfrage fehlgeschlagen · {0}',res.status))
+  throw Error(reasons[detail]||({400:t('Eingaben oder Suchmuster prüfen.'),413:t('Zu viele Treffer. Zeitraum oder Filter eingrenzen (maximal 10.000).'),422:path==='keys'?t('Höchstens 50 aktive Schlüssel.'):path==='backups/restore'?t('Sicherung ungültig.'):t('Name bereits vergeben oder Regelgrenze erreicht.'),401:t('Zugangsdaten oder Code ungültig. Verwende einen frischen Code.'),429:t('Zu viele Versuche. Bitte eine Minute warten.'),403:t('Keine Berechtigung'),409:path==='auth/invite'?t('Name bereits vergeben'):path==='backups/restore'?t('Wiederherstellung läuft bereits.'):t('Kein Webhook eingerichtet.'),500:t('Speicherfehler. Bitte später erneut versuchen.'),502:t('Gegenstelle nicht erreichbar.'),503:t('Dienst vorübergehend nicht verfügbar. Bitte später erneut versuchen.')})[res.status]||t('Anfrage fehlgeschlagen · {0}',res.status))
  }
  return res.json()
+}
+// Alerts, operations problems and audit entries are stored in German and translated here.
+const serverWords={'Wenig Speicherplatz':t('Wenig Speicherplatz'),'Datenbank fast voll':t('Datenbank fast voll'),'Meldungen werden verworfen':t('Meldungen werden verworfen'),'Benachrichtigungen werden nicht zugestellt':t('Benachrichtigungen werden nicht zugestellt'),'Sicherung fehlt oder fehlgeschlagen':t('Sicherung fehlt oder fehlgeschlagen'),
+ 'Die letzte automatische Sicherung ist fehlgeschlagen':t('Die letzte automatische Sicherung ist fehlgeschlagen'),'Seit über 26 Stunden keine neue Sicherung':t('Seit über 26 Stunden keine neue Sicherung'),'Wieder im Normalbereich':t('Wieder im Normalbereich'),
+ 'Keine Meldungen':t('Keine Meldungen'),'Wieder aktiv':t('Wieder aktiv'),'Administrator':t('Administrator'),'Lesezugriff':t('Lesezugriff')}
+const serverPatterns=[
+ [/^Betrieb: (.+) · (.+)$/,(a,b)=>t('Betrieb: {0} · {1}',serverText(a),serverText(b))],
+ [/^(.+) · behoben$/,a=>t('{0} · behoben',serverText(a))],
+ [/^Noch ([\d.]+) GiB frei$/,n=>t('Noch {0} GiB frei',n)],
+ [/^(\d+) % der maximalen Größe belegt$/,n=>t('{0} % der maximalen Größe belegt',n)],
+ [/^(\d+) seit Start, z\. B\. unbekannter Absender oder Überlast$/,n=>t('{0} seit Start, z. B. unbekannter Absender oder Überlast',n)],
+ [/^(\d+) Benachrichtigungen warten auf Zustellung$/,n=>t('{0} Benachrichtigungen warten auf Zustellung',n)],
+ [/^Benutzer eingeladen: (.+) \((Administrator|Lesezugriff)\)$/,(n,r)=>t('Benutzer eingeladen: {0} ({1})',n,serverWords[r])],
+ [/^Benutzer gelöscht: (.+)$/,n=>t('Benutzer gelöscht: {0}',n)],
+ [/^Regel #(\d+) „(.+)“ angelegt \(pausiert\)$/,(id,name)=>t('Regel #{0} „{1}“ angelegt (pausiert)',id,name)]]
+function serverText(text){
+ if(lang!=='en'||!text)return text
+ if(Object.prototype.hasOwnProperty.call(serverWords,text))return serverWords[text]
+ for(const [re,render] of serverPatterns){const m=re.exec(text);if(m)return render(...m.slice(1))}
+ return text
 }
 let errorTimer
 function fail(e){
@@ -273,7 +299,7 @@ for(const format of ['csv','json'])$('all'+format.toUpperCase()[0]+format.slice(
  try{
   const q=params();q.delete('limit');q.set('format',format)
   const response=await fetch('/api/v1/events/export?'+q)
-  if(!response.ok)throw Error((await response.text()).trim())
+  if(!response.ok){const detail=(await response.text()).trim();throw Error(reasons[detail]||(response.status===400?t('Eingaben oder Suchmuster prüfen.'):t('Anfrage fehlgeschlagen · {0}',response.status)))}
   const link=document.createElement('a')
   link.href=URL.createObjectURL(await response.blob())
   link.download='LogPort-export-'+new Date().toISOString().slice(0,10)+'.'+format
@@ -396,7 +422,7 @@ async function rules(){
   const el=element('article',''),time=element('time',when(item.time)),[label,cls]=statusNames[item.status]||[item.status,'']
   const chip=make('span','chip '+cls,label);time.title=stamp(item.time)
   if(item.tries)chip.title=t('{0} Zustellversuche',item.tries)
-  el.append(time,chip,element('b',item.rule),element('span',item.device+(item.count?' · '+t('{0} Treffer',item.count):'')),element('pre',item.raw))
+  el.append(time,chip,element('b',serverText(item.rule)),element('span',item.device+(item.count?' · '+t('{0} Treffer',item.count):'')),element('pre',item.raw))
   if(admin){
    const ops=make('div','ops')
    if(!item.acknowledged)ops.append(action(t('Quittieren'),async()=>{try{await api('incidents/'+item.id+'/ack','POST');await rules()}catch(err){fail(err)}},'small'))
@@ -504,7 +530,7 @@ async function systemInfo(){
   const healthy=health.ok&&available>=512*1048576&&health.pending<100
   $('healthState').textContent=(healthy?t('Bereit'):t('Prüfung erforderlich'))+' · '+(health.database?t('Datenbank OK'):t('Datenbank Fehler'))+' · '+(health.storage?t('Speicher {0} GiB frei',(available/1073741824).toFixed(1)):t('Speicher Fehler'))+' · '+t('Empfangsfehler seit Start {0}',health.dropped)+' · '+t('Warteschlange {0}',health.pending)
   $('healthState').className=healthy?'state':'state failed'
-  $('opsProblems').replaceChildren(...problems.map(p=>element('li',t(p.title)+' · '+p.detail+' · '+t('seit {0}',stamp(p.since)))))
+  $('opsProblems').replaceChildren(...problems.map(p=>element('li',t(p.title)+' · '+serverText(p.detail)+' · '+t('seit {0}',stamp(p.since)))))
   $('opsProblems').hidden=!problems.length
   $('backupList').replaceChildren()
   if(!backups.length)$('backupList').append(element('p',t('Noch keine lokalen Sicherungen.')))
@@ -603,7 +629,7 @@ function displayAccount(name){
 const auditNames=[['POST alias',t('Gerät umbenannt')],['POST backups',t('Sicherung erstellt')],['POST backups/restore',t('Sicherung wiederhergestellt')],['POST categories',t('Kategorieregel angelegt')],['PUT categories/#',t('Kategorieregel #$1 geändert')],['DELETE categories/#',t('Kategorieregel #$1 gelöscht')],['POST groups',t('Log-Gruppe angelegt')],['PUT groups/#',t('Log-Gruppe geändert')],['DELETE groups/#',t('Log-Gruppe gelöscht')],['POST incidents/#/ack',t('Alarm #$1 quittiert')],['POST incidents/#/retry',t('Alarm #$1 erneut gesendet')],['POST keys',t('API-Schlüssel erstellt')],['DELETE keys/#',t('API-Schlüssel #$1 widerrufen')],['POST oidc/config',t('OIDC-Anmeldung geändert')],['POST oidc/users',t('OIDC-Identität freigegeben')],['DELETE oidc/users',t('OIDC-Identität entfernt')],['POST rules',t('Regel angelegt')],['PUT rules/#',t('Regel #$1 geändert')],['DELETE rules/#',t('Regel #$1 gelöscht')],['POST rules/#/mute',t('Regel #$1 stummgeschaltet')],['POST settings',t('Einstellungen geändert')],['POST test',t('Testbenachrichtigung gesendet')],['POST views',t('Ansicht gespeichert')],['DELETE views/#',t('Ansicht gelöscht')],['POST watch',t('Geräteüberwachung geändert')],['DELETE sessions/#',t('Sitzung abgemeldet')]].map(([k,v])=>{const [m,path]=k.split(' ');return [new RegExp('^'+m+' /api/v1/'+path.replace('#','([^/]+)')+'$'),v]})
 function auditText(action){
  for(const [re,text] of auditNames)if(re.test(action))return action.replace(re,text)
- return action
+ return serverText(action)
 }
 async function showAudit(){
  const list=await api('audit')
@@ -628,6 +654,7 @@ function notifyState(d){
  f.url.value=''
  f.url.placeholder=hook.kind==='custom'?t('Gespeichert: {0}/… · leer lassen zum Beibehalten',hook.origin):'https://example.org/webhook'
  f.full.checked=!d.redact
+ f.notifyLang.value=d.notifyLang||'de'
  pendingID='';$('yaml').textContent='';$('haPreview').hidden=true;$('haWizard').open=hook.kind!=='ha'
  $('endpoint').textContent=hook.kind==='ha'?t('Aktiv · Home Assistant unter {0}',hook.origin):hook.kind==='custom'?t('Aktiv · Eigene Adresse bei {0}',hook.origin):t('Aus · Alarme erscheinen nur im Alarmverlauf.')
  $('testHook').hidden=!hook.kind
@@ -687,7 +714,7 @@ $('oidcUser').onsubmit=async e=>{
 }
 $('notify').onsubmit=async e=>{
  e.preventDefault()
- const f=e.target.elements,mode=f.mode.value,current=snapshot.webhook,body={redact:!f.full.checked}
+ const f=e.target.elements,mode=f.mode.value,current=snapshot.webhook,body={redact:!f.full.checked,notifyLang:f.notifyLang.value}
  try{
   if(!mode){
    if(current.kind){
@@ -887,7 +914,7 @@ submit('lost',async p=>{
 submit('enroll',begin)
 submit('verify',async p=>{
  if(p.password!==p.repeat)throw Error(t('Passwörter stimmen nicht überein.'))
- const data=await auth('finish',{...setup,password:p.password,code:p.code})
+ const data=await auth('finish',{...setup,password:p.password,code:p.code,lang})
  session(data);setup={};$('verify').reset()
  $('seed').textContent='';$('qr').removeAttribute('src')
  $('recovery').textContent=data.recovery
@@ -921,11 +948,21 @@ async function users(){
   $('users').append(card)
  }
 }
+function ssoMessage(){
+ const q=new URLSearchParams(location.search),code=q.get('sso')
+ if(!code)return ''
+ history.replaceState(null,'',location.pathname)
+ return ({state:t('SSO-Anmeldung abgebrochen oder in einem anderen Tab gestartet. Bitte erneut versuchen.'),expired:t('SSO-Anmeldung abgelaufen oder abgelehnt. Bitte erneut versuchen.'),changed:t('Die SSO-Einstellungen wurden während der Anmeldung geändert. Bitte erneut versuchen.'),
+  unavailable:t('SSO-Anbieter nicht erreichbar. Issuer-URL prüfen.'),failed:t('SSO-Anmeldung fehlgeschlagen ({0}). Client-ID, Client-Secret und Rücksprungadresse beim Anbieter prüfen.',q.get('detail')||'?'),
+  token:t('Der SSO-Anbieter hat kein ID-Token geliefert.'),verify:t('Die Identität vom SSO-Anbieter konnte nicht bestätigt werden.'),
+  unapproved:t('Diese SSO-Identität ist noch nicht freigegeben. Ein Administrator kann sie unter „Single Sign-on (OIDC)“ freigeben. Subject (sub): {0}',q.get('sub')||'?'),
+  storage:t('Dienst vorübergehend nicht verfügbar. Bitte später erneut versuchen.')})[code]||t('SSO-Anmeldung fehlgeschlagen.')
+}
 async function initialScreen(){
- const state=await auth('status',{})
+ const state=await auth('status',{}),sso=ssoMessage()
  $('oidcLogin').hidden=!state.oidc
  if(state.name){session(state);await refresh();return}
- if(!state.first){show('signin');return}
+ if(!state.first){show('signin');if(sso)$('error').textContent=sso;return}
  if(!state.allowed)throw Error(t('Die Ersteinrichtung ist von diesem Gerät aus gesperrt.'))
  $('phase').textContent=t('DS LOGPORT · WILLKOMMEN')
  $('heading').textContent=t('Admin-Konto anlegen')

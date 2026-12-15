@@ -19,11 +19,11 @@ func masterKey(path string) (string, error) {
 			if err = writeKey(path, k); err != nil {
 				return "", err
 			}
-			log.Printf("ADMIN_TOKEN nach %s übernommen; die Variable kann entfernt werden", path)
+			log.Printf("ADMIN_TOKEN copied to %s; the variable can be removed", path)
 		case err != nil:
 			return "", err
 		case string(b) != k:
-			log.Printf("ADMIN_TOKEN weicht von %s ab; ADMIN_TOKEN bleibt maßgeblich und darf nicht entfernt werden", path)
+			log.Printf("ADMIN_TOKEN differs from %s; ADMIN_TOKEN stays authoritative and must not be removed", path)
 		}
 		return k, nil
 	}

@@ -41,15 +41,16 @@ func checkSilence(now int64) error {
 	}
 	rows.Close()
 	for _, c := range changes {
-		kind, name, msg := "silent", "Keine Meldungen", "Keine Meldung im erwarteten Zeitraum"
+		kind, name, msg := "silent", say("Keine Meldungen"), say("Keine Meldung im erwarteten Zeitraum")
 		if c.silent {
-			kind, name, msg = "recovered", "Wieder aktiv", "Gerät sendet wieder Meldungen"
+			kind, name, msg = "recovered", say("Wieder aktiv"), say("Gerät sendet wieder Meldungen")
 		}
+		lang := notifyLanguage()
 		if _, err = tx.Exec("UPDATE watches SET silent=? WHERE device=?", !c.silent, c.device); err != nil {
 			return err
 		}
-		body, _ := json.Marshal(map[string]any{"device": c.device, "rule": name, "event": kind, "message": msg, "minutes": c.minutes, "timestamp": time.Unix(now, 0).UTC()})
-		if err = enqueue(tx, now, name, c.device, 0, 0, body); err != nil {
+		body, _ := json.Marshal(map[string]any{"device": c.device, "rule": name.in(lang), "event": kind, "message": msg.in(lang), "minutes": c.minutes, "timestamp": time.Unix(now, 0).UTC()})
+		if err = enqueue(tx, now, name.in("de"), c.device, 0, 0, body); err != nil {
 			return err
 		}
 	}

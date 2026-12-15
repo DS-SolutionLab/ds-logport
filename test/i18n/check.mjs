@@ -13,9 +13,12 @@ const problem=(section,text)=>problems.push(`[${section}] ${text}`)
 const show=s=>JSON.stringify(s)
 
 // Intentional German-looking literals in app.js that must stay untranslated (exact values).
-const LEFTOVER_ALLOW=new Set([])
+// The server stores alert and audit texts in German; serverText() in app.js recognises them by these keys and patterns.
+const LEFTOVER_ALLOW=new Set(['Wenig Speicherplatz','Datenbank fast voll','Meldungen werden verworfen','Benachrichtigungen werden nicht zugestellt','Sicherung fehlt oder fehlgeschlagen',
+ 'Die letzte automatische Sicherung ist fehlgeschlagen','Seit über 26 Stunden keine neue Sicherung','Keine Meldungen',
+ String.raw`^(\d+) % der maximalen Größe belegt$`,String.raw`^(\d+) seit Start, z\. B\. unbekannter Absender oder Überlast$`,String.raw`^Benutzer gelöscht: (.+)$`])
 // Visible texts in index.html that are brand names or technical terms and stay as they are.
-const KEEP=new Set(['DS','LogPort','DS LogPort','DS-SolutionLab','DS-SOLUTIONLAB / SYSLOG','CSV','JSON','OK','Home Assistant','Syslog','OIDC','TOTP','MCP','API','RAW','SSO'])
+const KEEP=new Set(['DS','LogPort','DS LogPort','DS-SolutionLab','DS-SOLUTIONLAB / SYSLOG','CSV','JSON','OK','Home Assistant','Syslog','OIDC','TOTP','MCP','API','RAW','SSO','Deutsch','English'])
 
 // ---------- Load web/i18n.js in a sandbox ----------
 function load(stored,languages){

@@ -3,7 +3,6 @@ package app
 import (
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -39,13 +38,13 @@ var opsTitles = map[string]string{
 	"backup":   "Sicherung fehlt oder fehlgeschlagen",
 }
 
-func opsProblems(now int64) (map[string]string, error) {
-	found := map[string]string{}
+func opsProblems(now int64) (map[string]phrase, error) {
+	found := map[string]phrase{}
 	var disk syscall.Statfs_t
 	if err := syscall.Statfs(backupDataDir, &disk); err == nil {
 		free, total := disk.Bavail*uint64(disk.Bsize), disk.Blocks*uint64(disk.Bsize)
 		if free < 1<<30 || free*20 < total {
-			found["disk"] = fmt.Sprintf("Noch %.1f GiB frei", float64(free)/(1<<30))
+			found["disk"] = say("Noch %.1f GiB frei", float64(free)/(1<<30))
 		}
 	}
 	var pages, maxPages int64
@@ -53,14 +52,14 @@ func opsProblems(now int64) (map[string]string, error) {
 		return nil, err
 	}
 	if maxPages > 0 && pages*10 >= maxPages*9 {
-		found["database"] = fmt.Sprintf("%d %% der maximalen Größe belegt", pages*100/maxPages)
+		found["database"] = say("%d %% der maximalen Größe belegt", pages*100/maxPages)
 	}
 	opsDrops.Lock()
 	if d := dropped.Load(); d > opsDrops.seen {
 		opsDrops.seen, opsDrops.last = d, now
 	}
 	if opsDrops.last > 0 && now-opsDrops.last < 900 {
-		found["drops"] = fmt.Sprintf("%d seit Start, z. B. unbekannter Absender oder Überlast", opsDrops.seen)
+		found["drops"] = say("%d seit Start, z. B. unbekannter Absender oder Überlast", opsDrops.seen)
 	}
 	opsDrops.Unlock()
 	var failing, queued int
@@ -68,10 +67,10 @@ func opsProblems(now int64) (map[string]string, error) {
 		return nil, err
 	}
 	if failing > 0 || queued >= 1000 {
-		found["delivery"] = fmt.Sprintf("%d Benachrichtigungen warten auf Zustellung", queued)
+		found["delivery"] = say("%d Benachrichtigungen warten auf Zustellung", queued)
 	}
 	if backupFailed.Load() {
-		found["backup"] = "Die letzte automatische Sicherung ist fehlgeschlagen"
+		found["backup"] = say("Die letzte automatische Sicherung ist fehlgeschlagen")
 	} else if time.Since(startedAt) > 26*time.Hour {
 		list, err := listBackups()
 		if err != nil {
@@ -82,7 +81,7 @@ func opsProblems(now int64) (map[string]string, error) {
 			newest, _ = time.Parse("20060102T150405", list[0].Name[8:23])
 		}
 		if now-newest.Unix() > 26*3600 {
-			found["backup"] = "Seit über 26 Stunden keine neue Sicherung"
+			found["backup"] = say("Seit über 26 Stunden keine neue Sicherung")
 		}
 	}
 	return found, nil
@@ -112,7 +111,8 @@ func checkOperations(now int64) error {
 		active[key] = true
 	}
 	rows.Close()
-	for key, detail := range found {
+	for key, problem := range found {
+		detail := problem.in("de")
 		if active[key] {
 			if _, err := tx.Exec("UPDATE ops_alerts SET detail=? WHERE key=?", detail, key); err != nil {
 				return err
@@ -122,7 +122,7 @@ func checkOperations(now int64) error {
 		if _, err := tx.Exec("INSERT INTO ops_alerts(key,detail,since) VALUES(?,?,?)", key, detail, now); err != nil {
 			return err
 		}
-		if err := opsNotify(tx, now, opsTitles[key], detail, "ops_problem"); err != nil {
+		if err := opsNotify(tx, now, say(opsTitles[key]), problem, "ops_problem"); err != nil {
 			return err
 		}
 	}
@@ -133,16 +133,17 @@ func checkOperations(now int64) error {
 		if _, err := tx.Exec("DELETE FROM ops_alerts WHERE key=?", key); err != nil {
 			return err
 		}
-		if err := opsNotify(tx, now, opsTitles[key]+" · behoben", "Wieder im Normalbereich", "ops_recovered"); err != nil {
+		if err := opsNotify(tx, now, say("%s · behoben", say(opsTitles[key])), say("Wieder im Normalbereich"), "ops_recovered"); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
 }
 
-func opsNotify(tx *sql.Tx, now int64, title, detail, kind string) error {
-	body, _ := json.Marshal(map[string]any{"device": opsDevice, "rule": "Betrieb: " + title, "event": kind, "message": detail, "timestamp": time.Unix(now, 0).UTC()})
-	return enqueue(tx, now, "Betrieb: "+title+" · "+detail, opsDevice, 0, 0, body)
+func opsNotify(tx *sql.Tx, now int64, title, detail phrase, kind string) error {
+	lang := notifyLanguage()
+	body, _ := json.Marshal(map[string]any{"device": opsDevice, "rule": say("Betrieb: %s", title).in(lang), "event": kind, "message": detail.in(lang), "timestamp": time.Unix(now, 0).UTC()})
+	return enqueue(tx, now, say("Betrieb: %s", title).in("de")+" · "+detail.in("de"), opsDevice, 0, 0, body)
 }
 
 func activeOpsProblems() ([]opsProblem, error) {

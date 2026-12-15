@@ -21,6 +21,7 @@ var cfg struct {
 	box     cipher.AEAD
 	webhook string
 	redact  bool
+	lang    string
 	senders []netip.Prefix
 }
 
@@ -194,6 +195,15 @@ func loadConfig(box cipher.AEAD) error {
 	cfg.redact = string(redact) == "1"
 	note("WEBHOOK_REDACT")
 
+	lang, _, err := storedSetting("notify_lang")
+	if err != nil {
+		return err
+	}
+	cfg.lang = "de"
+	if validLanguage(string(lang)) {
+		cfg.lang = string(lang)
+	}
+
 	senders, ok, err := storedSetting("senders")
 	if err != nil {
 		return err
@@ -240,7 +250,7 @@ func loadConfig(box cipher.AEAD) error {
 	}
 	note("READ_TOKEN", "MCP_WRITE_TOKEN", "INGEST_TOKEN")
 	if len(legacy) > 0 {
-		log.Printf("Übernommen bzw. durch Einstellungen in der Weboberfläche ersetzt, kann aus der Container-Konfiguration entfernt werden: %s", strings.Join(legacy, ", "))
+		log.Printf("Imported or replaced by settings in the web UI, can be removed from the container configuration: %s", strings.Join(legacy, ", "))
 	}
 	return nil
 }

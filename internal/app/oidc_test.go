@@ -139,36 +139,45 @@ func TestOIDCAuthorizationAndRevocation(t *testing.T) {
 		s.callback(w, r)
 		return w
 	}
+	failure := func(w *httptest.ResponseRecorder) string {
+		t.Helper()
+		if w.Code != http.StatusSeeOther {
+			return fmt.Sprint(w.Code)
+		}
+		target, _ := url.Parse(w.Header().Get("Location"))
+		return target.Query().Get("sso")
+	}
 	cookie, q := begin()
 	bad := *cookie
 	bad.Value = "wrong"
-	if got := callback(&bad, q).Code; got != 400 {
-		t.Fatalf("wrong state accepted: %d", got)
+	if got := failure(callback(&bad, q)); got != "state" {
+		t.Fatalf("wrong state accepted: %s", got)
 	}
 	wrongNonce = true
-	if got := callback(cookie, q).Code; got != 401 {
-		t.Fatalf("wrong nonce accepted: %d", got)
+	if got := failure(callback(cookie, q)); got != "verify" {
+		t.Fatalf("wrong nonce accepted: %s", got)
 	}
-	if got := callback(cookie, q).Code; got != 400 {
-		t.Fatalf("replayed state accepted: %d", got)
+	if got := failure(callback(cookie, q)); got != "expired" {
+		t.Fatalf("replayed state accepted: %s", got)
 	}
 	wrongNonce = false
 	wrongAudience = true
 	cookie, q = begin()
-	if got := callback(cookie, q).Code; got != 401 {
-		t.Fatalf("wrong audience accepted: %d", got)
+	if got := failure(callback(cookie, q)); got != "verify" {
+		t.Fatalf("wrong audience accepted: %s", got)
 	}
 	wrongAudience = false
 	subject = "not-approved"
 	cookie, q = begin()
-	if got := callback(cookie, q).Code; got != 403 {
-		t.Fatalf("unapproved user accepted: %d", got)
+	w := callback(cookie, q)
+	if got := failure(w); got != "unapproved" || !strings.Contains(w.Header().Get("Location"), "sub=not-approved") {
+		t.Fatalf("unapproved user accepted: %s %s", got, w.Header().Get("Location"))
 	}
 
 	subject = "approved-subject"
 	cookie, q = begin()
-	w := callback(cookie, q)
-	if w.Code != 303 {
+	w = callback(cookie, q)
+	if w.Code != 303 || w.Header().Get("Location") != "/" {
 		t.Fatalf("approved login: %d %s", w.Code, w.Body.String())
 	}
 	var session *http.Cookie
@@ -213,8 +222,8 @@ func TestOIDCCrossSiteCallbackReachesStateValidation(t *testing.T) {
 	r.Header.Set("Sec-Fetch-Site", "cross-site")
 	w := httptest.NewRecorder()
 	handler(ticket()).ServeHTTP(w, r)
-	if w.Code != 400 {
-		t.Fatalf("callback did not reach state validation: %d", w.Code)
+	if w.Code != 303 || w.Header().Get("Location") != "/?sso=state" {
+		t.Fatalf("callback did not reach state validation: %d %s", w.Code, w.Header().Get("Location"))
 	}
 }
 

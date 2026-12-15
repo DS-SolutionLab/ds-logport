@@ -2,6 +2,18 @@
 
 All notable changes to DS LogPort. Versions follow [Semantic Versioning](https://semver.org/). Container images are published as `ghcr.io/ds-solutionlab/ds-logport:<version>`.
 
+## [1.0.2] - 2026-12-15
+
+### Added
+
+- Setting “Notification language” (German or English) under System → Notifications. Operations and device notifications and the test message are sent in this language. New installations use the language in which the first admin account was created; existing installations keep German.
+
+### Changed
+
+- Messages from the server now follow the interface language: alert history, health problems, audit log, error messages and SSO sign-in errors are shown in English or German. SSO errors return to the sign-in page instead of a plain-text page.
+- Server log lines are English throughout.
+- CI and release workflows use the current Node 24 based versions of the GitHub and Docker actions.
+
 ## [1.0.1] - 2026-12-15
 
 ### Security
@@ -54,5 +66,6 @@ First stable release.
 - Grouped login incidents across devices, webhook message redaction and compact log view.
 - Earlier pre-releases: syslog over UDP, TCP and TLS, accounts with TOTP, device monitoring, alert rules, ingest API and MCP endpoint.
 
+[1.0.2]: https://github.com/DS-SolutionLab/ds-logport/releases/tag/v1.0.2
 [1.0.1]: https://github.com/DS-SolutionLab/ds-logport/releases/tag/v1.0.1
 [1.0.0]: https://github.com/DS-SolutionLab/ds-logport/releases/tag/v1.0.0

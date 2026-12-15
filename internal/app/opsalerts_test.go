@@ -61,3 +61,33 @@ func TestOperationalAlertsReportTransitionsOnce(t *testing.T) {
 		t.Fatalf("expected three recoveries, got %q", got)
 	}
 }
+
+func TestNotificationsUseChosenLanguage(t *testing.T) {
+	initDB(t.TempDir() + "/lang.db")
+	t.Cleanup(func() { db.Close() })
+	cfg.Lock()
+	oldHook, oldLang := cfg.webhook, cfg.lang
+	cfg.webhook, cfg.lang = "https://hook.example/x", "en"
+	cfg.Unlock()
+	t.Cleanup(func() { cfg.Lock(); cfg.webhook, cfg.lang = oldHook, oldLang; cfg.Unlock() })
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := opsNotify(tx, 1_800_000_000, say("%s · behoben", say("Wenig Speicherplatz")), say("Noch %.1f GiB frei", 2.5), "ops_recovered"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	var body, rule string
+	if err := db.QueryRow("SELECT body FROM queue").Scan(&body); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(body, `"rule":"Operations: Low disk space · resolved"`) || !strings.Contains(body, `"message":"2.5 GiB free"`) {
+		t.Fatalf("webhook not in English: %s", body)
+	}
+	if err := db.QueryRow("SELECT rule FROM incidents").Scan(&rule); err != nil || rule != "Betrieb: Wenig Speicherplatz · behoben · Noch 2.5 GiB frei" {
+		t.Fatalf("incident must stay canonical German: %q %v", rule, err)
+	}
+}

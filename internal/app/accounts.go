@@ -146,7 +146,7 @@ func (a *accounts) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "POST required", 405)
 		return
 	}
-	var p struct{ Name, Password, Code, Ticket, Invitation, Role, NewPassword, Recovery string }
+	var p struct{ Name, Password, Code, Ticket, Invitation, Role, NewPassword, Recovery, Lang string }
 	if json.NewDecoder(r.Body).Decode(&p) != nil || len(p.Password) > 256 || len(p.NewPassword) > 256 {
 		bad()
 		return
@@ -382,6 +382,13 @@ func (a *accounts) serve(w http.ResponseWriter, r *http.Request) {
 		if a.clear(p.Name) != nil {
 			fail()
 			return
+		}
+		if g.Invite == "first" && validLanguage(p.Lang) {
+			if _, err = db.Exec("INSERT OR IGNORE INTO settings VALUES('notify_lang',?)", p.Lang); err == nil {
+				cfg.Lock()
+				cfg.lang = p.Lang
+				cfg.Unlock()
+			}
 		}
 	case "login", "password", "forgot", "replace-authenticator":
 		var salt, hash, encrypted, backup []byte

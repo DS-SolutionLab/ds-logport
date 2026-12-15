@@ -125,7 +125,8 @@
 <div id="haPreview" hidden><pre id="yaml"></pre><button type="button" id="copyYaml">Vorlage kopieren</button></div></details></div>
 <p id="offHint" class="hint">Alarme bleiben im Alarmverlauf sichtbar. Für Push-Benachrichtigungen Home Assistant oder eine eigene Webhook-URL wählen.</p>
 <label id="customField">Webhook-URL<input name="url" type="url" autocomplete="off" spellcheck="false"></label>
-<div id="fullField"><label class="check"><input type="checkbox" name="full">Logtext mitsenden</label><p class="hint">Ohne Haken enthält die Nachricht nur Regelname und Gerät.</p></div>
+<div id="fullField"><label class="check"><input type="checkbox" name="full">Logtext mitsenden</label><p class="hint">Ohne Haken enthält die Nachricht nur Regelname und Gerät.</p>
+<label>Sprache der Benachrichtigungen<select name="notifyLang"><option value="de">Deutsch</option><option value="en">English</option></select></label><p class="hint">Gilt für Betriebs- und Gerätemeldungen. Eigene Regelnamen werden unverändert gesendet.</p></div>
 <div class="formfoot"><button type="button" id="testHook">Test senden</button><output id="notifyFeedback"></output><button class="primary">Speichern</button></div></form>
 <details class="card wide" id="categoryEditor"><summary><h2>Log-Gruppen und Erkennungsregeln</h2><span class="hint">Gruppen anlegen, umbenennen, einfärben und Meldungen per Suchtext zuordnen</span></summary>
 <h3>Gruppen</h3><div id="groupList"></div><form id="groupForm" class="inline"><label>Neue Gruppe<input name="label" required maxlength="40" placeholder="z. B. Sicherungen"></label><label>Farbe<select name="color"></select></label><button>Gruppe anlegen</button></form><output id="groupFeedback"></output>

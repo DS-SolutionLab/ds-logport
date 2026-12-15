@@ -300,7 +300,7 @@ func (s *oidcService) login(w http.ResponseWriter, r *http.Request) {
 func (s *oidcService) callback(w http.ResponseWriter, r *http.Request) {
 	cookie, err := r.Cookie(cookieName(r, "logport_oidc"))
 	if err != nil || cookie.Value == "" || cookie.Value != r.URL.Query().Get("state") {
-		http.Error(w, "invalid OIDC state", 400)
+		ssoFailed(w, r, "state")
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: cookieName(r, "logport_oidc"), Path: "/", MaxAge: -1, HttpOnly: true, Secure: secureRequest(r), SameSite: http.SameSiteLaxMode})
@@ -309,12 +309,12 @@ func (s *oidcService) callback(w http.ResponseWriter, r *http.Request) {
 	delete(s.attempts, cookie.Value)
 	s.Unlock()
 	if !ok || time.Now().After(attempt.expires) || r.URL.Query().Get("code") == "" {
-		http.Error(w, "OIDC authentication expired or denied", 400)
+		ssoFailed(w, r, "expired")
 		return
 	}
 	c, err := s.load()
 	if err != nil || c != attempt.config {
-		http.Error(w, "OIDC configuration changed", 400)
+		ssoFailed(w, r, "changed")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
@@ -323,7 +323,7 @@ func (s *oidcService) callback(w http.ResponseWriter, r *http.Request) {
 	provider, err := oidcProvider(ctx, c)
 	if err != nil {
 		log.Printf("OIDC discovery: %v", err)
-		http.Error(w, "OIDC provider unavailable", 502)
+		ssoFailed(w, r, "unavailable")
 		return
 	}
 	oauth := oauth2.Config{ClientID: c.ClientID, ClientSecret: c.ClientSecret, RedirectURL: c.RedirectURL, Endpoint: provider.Endpoint(), Scopes: []string{oidc.ScopeOpenID}}
@@ -331,43 +331,53 @@ func (s *oidcService) callback(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		detail := oidcExchangeFailure(err)
 		log.Printf("OIDC exchange failed: %s", detail)
-		http.Error(w, "OIDC authentication failed: "+detail, 401)
+		ssoFailed(w, r, "failed", "detail", detail)
 		return
 	}
 	raw, ok := token.Extra("id_token").(string)
 	if !ok {
-		http.Error(w, "OIDC identity token missing", 401)
+		ssoFailed(w, r, "token")
 		return
 	}
 	id, err := provider.Verifier(&oidc.Config{ClientID: c.ClientID}).Verify(ctx, raw)
 	if err != nil || id.Nonce != attempt.nonce || id.Subject == "" {
-		http.Error(w, "OIDC identity verification failed", 401)
+		ssoFailed(w, r, "verify")
 		return
 	}
 	s.Lock()
 	defer s.Unlock()
 	current, err := s.load()
 	if err != nil || current != c {
-		http.Error(w, "OIDC configuration changed", 400)
+		ssoFailed(w, r, "changed")
 		return
 	}
 	var name, role string
 	err = db.QueryRow("SELECT name,role FROM oidc_users WHERE issuer=? AND subject=?", c.Issuer, id.Subject).Scan(&name, &role)
 	if errors.Is(err, sql.ErrNoRows) {
-		http.Error(w, "Diese OIDC-Identität ist noch nicht freigegeben. Subject (sub): "+id.Subject, 403)
+		ssoFailed(w, r, "unapproved", "sub", id.Subject)
 		return
 	}
 	if err != nil {
 		log.Print("OIDC user lookup: ", err)
-		http.Error(w, "storage unavailable", 503)
+		ssoFailed(w, r, "storage")
 		return
 	}
 	if _, err = s.accounts.issueSession(w, r, oidcUserID(c.Issuer, id.Subject), role, true); err != nil {
 		log.Print("OIDC session: ", err)
-		http.Error(w, "storage unavailable", 503)
+		ssoFailed(w, r, "storage")
 		return
 	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// ssoFailed sends the browser back to the login screen, which shows a translated message.
+func ssoFailed(w http.ResponseWriter, r *http.Request, code string, extra ...string) {
+	q := url.Values{"sso": {code}}
+	for i := 0; i+1 < len(extra); i += 2 {
+		q.Set(extra[i], extra[i+1])
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, "/?"+q.Encode(), http.StatusSeeOther)
 }
 
 func oidcExchangeFailure(err error) string {
