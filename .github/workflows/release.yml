@@ -57,6 +57,7 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.IMAGE }}
+          tags: type=semver,pattern={{version}}
           labels: |
             org.opencontainers.image.title=DS LogPort
             org.opencontainers.image.description=${{ env.DESCRIPTION }}
