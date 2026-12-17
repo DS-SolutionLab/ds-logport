@@ -16,6 +16,9 @@ import (
 var categoryColors = map[string]bool{"amber": true, "sky": true, "violet": true, "green": true, "red": true, "pink": true, "teal": true, "gray": true}
 var categoryKey = regexp.MustCompile(`^[a-z][a-z0-9-]{1,39}$`)
 
+const maxCategoryGroups = 50
+const maxCategoryRules = 200
+
 // Built-in groups keep their keys so saved views and exports stay stable; an empty label means the UI's translated default.
 var builtinGroups = []categoryGroup{
 	{Key: "security", Color: "amber", Position: 1},
@@ -159,7 +162,7 @@ func groupAPI(api *http.ServeMux, reply func(http.ResponseWriter, any, error)) {
 			reply(w, nil, err)
 			return
 		}
-		if n >= 30 {
+		if n >= maxCategoryGroups {
 			http.Error(w, "group limit reached", 422)
 			return
 		}
@@ -263,7 +266,7 @@ func categoryAPI(api *http.ServeMux, reply func(http.ResponseWriter, any, error)
 		defer tx.Rollback()
 		var n int
 		err = tx.QueryRow("SELECT count(*) FROM category_rules").Scan(&n)
-		if err == nil && r.Method == "POST" && n >= 100 {
+		if err == nil && r.Method == "POST" && n >= maxCategoryRules {
 			http.Error(w, "category rule limit", 422)
 			return
 		}

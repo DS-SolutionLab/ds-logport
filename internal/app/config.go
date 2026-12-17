@@ -25,6 +25,9 @@ var cfg struct {
 	senders []netip.Prefix
 }
 
+// Serializes database updates without holding cfg while waiting for SQLite.
+var settingsWrite sync.Mutex
+
 func webhookURL() string {
 	cfg.RLock()
 	defer cfg.RUnlock()

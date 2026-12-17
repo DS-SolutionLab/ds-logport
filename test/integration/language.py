@@ -146,7 +146,7 @@ def browser():
 
         check('en')
         p.evaluate("setLanguage('de')")
-        p.wait_for_selector('#items article')
+        p.wait_for_selector('#system:not([hidden])')
         check('de')
 
         sso = {'en': {'unapproved&sub=abc123': 'This SSO identity has not been approved yet. An administrator can approve it under “Single sign-on (OIDC)”. Subject (sub): abc123',

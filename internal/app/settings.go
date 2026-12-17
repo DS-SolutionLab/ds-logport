@@ -86,8 +86,11 @@ func settingsAPI(api *http.ServeMux, reply func(http.ResponseWriter, any, error)
 			}
 			senders = formatSenders(nets)
 		}
-		cfg.Lock()
-		defer cfg.Unlock()
+		settingsWrite.Lock()
+		defer settingsWrite.Unlock()
+		cfg.RLock()
+		box := cfg.box
+		cfg.RUnlock()
 		tx, err := db.Begin()
 		if err != nil {
 			reply(w, nil, err)
@@ -98,7 +101,7 @@ func settingsAPI(api *http.ServeMux, reply func(http.ResponseWriter, any, error)
 			_, err = tx.Exec("INSERT OR REPLACE INTO settings VALUES('days',?)", *a.Days)
 		}
 		if err == nil && a.Webhook != nil {
-			err = storeWebhook(tx, cfg.box, *a.Webhook)
+			err = storeWebhook(tx, box, *a.Webhook)
 		}
 		if err == nil && a.Redact != nil {
 			_, err = tx.Exec("INSERT OR REPLACE INTO settings VALUES('redact',?)", map[bool]int{true: 1}[*a.Redact])
@@ -116,6 +119,7 @@ func settingsAPI(api *http.ServeMux, reply func(http.ResponseWriter, any, error)
 			err = tx.Commit()
 		}
 		if err == nil {
+			cfg.Lock()
 			if a.Webhook != nil {
 				cfg.webhook = *a.Webhook
 			}
@@ -128,6 +132,7 @@ func settingsAPI(api *http.ServeMux, reply func(http.ResponseWriter, any, error)
 			if a.Senders != nil {
 				cfg.senders, _ = parseSenders(senders)
 			}
+			cfg.Unlock()
 		}
 		reply(w, true, err)
 	})

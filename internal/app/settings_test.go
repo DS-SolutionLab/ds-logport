@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func useWebhook(t *testing.T, url string) {
@@ -101,6 +102,46 @@ func TestSettingsReplaceLegacyEnvironment(t *testing.T) {
 	}
 	if err := db.QueryRow("SELECT count(*) FROM names").Scan(&queued); err != nil || queued != 0 {
 		t.Fatal("device map imported twice", err)
+	}
+}
+
+func TestSettingsDoNotLockConfigWhileWaitingForDatabase(t *testing.T) {
+	initDB(t.TempDir() + "/test.db")
+	defer db.Close()
+	if err := loadConfig(newAccounts(ticket()).box); err != nil {
+		t.Fatal(err)
+	}
+	call := testMux(t, settingsAPI)
+	blocker, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		call("POST", "/api/v1/settings", `{"days":42}`)
+	}()
+
+	time.Sleep(25 * time.Millisecond)
+	read := make(chan struct{})
+	go func() {
+		cfg.RLock()
+		cfg.RUnlock()
+		close(read)
+	}()
+
+	blocked := false
+	select {
+	case <-read:
+	case <-time.After(100 * time.Millisecond):
+		blocked = true
+	}
+	if err := blocker.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if blocked {
+		t.Fatal("settings held the config lock while waiting for SQLite")
 	}
 }
 

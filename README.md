@@ -126,6 +126,8 @@ Builds and tests only need Docker and Python 3.
 docker build -t ds-logport:dev .                      # runs go vet and the Go tests
 docker compose -f deploy/compose.yaml up -d --build   # local instance on 127.0.0.1:18080
 python3 test/integration/restore.py                   # backup and restore end to end
+python3 test/integration/transports.py                # TLS, ingest and token isolation
+python3 test/integration/incidents.py                  # MCP rule preview and delivery flow
 python3 test/integration/language.py                  # server texts in English and German in the browser
 python3 test/load/load.py                             # throughput and latency
 ```

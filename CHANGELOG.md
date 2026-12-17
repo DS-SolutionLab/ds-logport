@@ -2,6 +2,19 @@
 
 All notable changes to DS LogPort. Versions follow [Semantic Versioning](https://semver.org/). Container images are published as `ghcr.io/ds-solutionlab/ds-logport:<version>`.
 
+## [Unreleased]
+
+### Fixed
+
+- Avoid a deadlock between concurrent settings changes, SQLite writes and alert delivery.
+- Align saved-view, log-group and category-rule limits with the interface.
+- Remove saved views when local accounts are deleted and clean up orphaned local views on startup.
+- Keep device monitoring recovery reliable at the exact silence-timeout boundary.
+- Update MCP integration tests for paused rule creation and run transport, incident and smoke coverage in CI.
+- Show “Load newer” when paging through an oldest-first event view.
+- Keep the selected navigation section after reload, add a collapsible dashboard, sticky active-filter controls and an interactive hourly chart.
+- Improve responsive semantics, keyboard navigation, loading/empty states and offline app-shell availability without caching log data.
+
 ## [1.0.3] - 2026-12-15
 
 ### Fixed

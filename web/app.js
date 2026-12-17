@@ -15,7 +15,13 @@ const reasons={'invalid destination':t('Adresse ungültig. Erlaubt sind vollstä
  'OIDC not configured':t('SSO ist nicht eingerichtet.'),'OIDC discovery failed':t('SSO-Anbieter nicht erreichbar. Issuer-URL prüfen.'),'OIDC provider unavailable':t('SSO-Anbieter nicht erreichbar. Issuer-URL prüfen.'),'invalid OIDC configuration':t('SSO-Angaben prüfen: Issuer und Rücksprungadresse brauchen HTTPS.'),'too many OIDC requests':t('Zu viele Versuche. Bitte eine Minute warten.'),
  'export too large':t('Export zu groß. Zeitraum oder Filter eingrenzen (maximal 10.000 Einträge oder 16 MiB).'),'authentication rate limit capacity exhausted':t('Zu viele Versuche. Bitte eine Minute warten.')}
 async function api(path,method='GET',body){
- const res=await fetch('/api/v1/'+path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+ let res
+ try{res=await fetch('/api/v1/'+path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}
+ catch{
+  connectionState(false)
+  throw Error(t('Verbindung unterbrochen. Daten werden nach dem Verbinden erneut geladen.'))
+ }
+ connectionState(true)
  if(res.status===401&&authenticated&&!path.startsWith('auth/')){location.reload();throw Error(t('Sitzung abgelaufen'))}
  if(!res.ok){
   const detail=(await res.text().catch(()=>'')).trim()
@@ -95,7 +101,7 @@ function ago(ts){
 }
 function action(label,fn,cls=''){
  const b=make('button',cls,label);b.type='button'
- b.onclick=async()=>{b.disabled=true;try{await fn(b)}catch(e){fail(e)}finally{b.disabled=false}}
+ b.onclick=async()=>{b.disabled=true;b.setAttribute('aria-busy','true');try{await fn(b)}catch(e){fail(e)}finally{b.disabled=false;b.removeAttribute('aria-busy')}}
  return b
 }
 async function copy(text,button){
@@ -120,6 +126,16 @@ function ask({title,text='',label='',value='',type='text',ok='OK',danger=false,m
  },{once:true}))
 }
 $('modalInput').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if($('modalInput').reportValidity())$('modal').close('ok')}}
+function stored(key,fallback=''){
+ try{return localStorage.getItem(key)??fallback}catch{return fallback}
+}
+function store(key,value){
+ try{localStorage.setItem(key,value)}catch{}
+}
+function statusOutputs(){
+ for(const output of document.querySelectorAll('output')){output.setAttribute('role','status');output.setAttribute('aria-live','polite')}
+}
+statusOutputs()
 
 function display(e){
  const m=e.raw.replace(/^<\d{1,3}>/,'')
@@ -147,8 +163,34 @@ function params(){
  if($('sortOrder').value==='oldest')p.set('order','oldest')
  return p
 }
+function renderFilterChips(){
+ const holder=$('activeFilters')
+ holder.replaceChildren()
+ const add=(label,clear)=>{
+  const chip=make('button','filter-chip',label);chip.type='button'
+  chip.setAttribute('aria-label',t('Filter entfernen: {0}',label))
+  chip.append(make('span','filter-chip-remove','×'))
+  chip.onclick=()=>{clear();update()}
+  holder.append(chip)
+ }
+ if($('query').value)add(t('Suche: {0}',$('query').value),()=>$('query').value='')
+ if($('device').value)add(t('Gerät: {0}',$('device').value),()=>$('device').value='')
+ if(filterSource)add(t('Absender: {0}',filterSource),()=>filterSource='')
+ if($('category').value)add(t('Gruppe: {0}',groupName($('category').value)),()=>$('category').value='')
+ if($('level').value)add(t('Schweregrad: {0}',levels[Number($('level').value)]||'RAW'),()=>$('level').value='')
+ if($('period').value){
+  const period=$('period').value
+  const label=period==='custom'
+   ?t('Zeitraum: {0} bis {1}',$('fromTime').value?new Date($('fromTime').value).toLocaleString(locale):t('Anfang'),$('toTime').value?new Date($('toTime').value).toLocaleString(locale):t('jetzt'))
+   :t('Zeitraum: {0}',$('period').selectedOptions[0].textContent)
+  add(label,()=>{$('period').value='';customRange()})
+ }
+ if($('sortOrder').value==='oldest')add(t('Sortierung: Älteste zuerst'),()=>$('sortOrder').value='newest')
+ holder.hidden=!holder.children.length
+}
 function addEvent(e){
  const card=make('article',e.level>=0&&e.level<=3?'urgent':e.level===4?'warn':'')
+ card.setAttribute('role','listitem')
  const more=element('details',''),head=element('summary','')
  const time=element('time',when(e.time));time.dateTime=new Date(e.time*1000).toISOString();time.title=stamp(e.time)
  const device=make('span','dev',e.device);device.title=e.device
@@ -162,6 +204,12 @@ function addEvent(e){
  card.append(more)
  $('items').append(card);last=e.id
 }
+function emptyEvents(){
+ const empty=make('div','empty-state')
+ empty.setAttribute('role','status')
+ empty.append(make('strong','',t('Keine passenden Ereignisse.')),element('p',t('Filter anpassen oder Syslog-Empfang und erlaubte Absender prüfen.')))
+ $('items').replaceChildren(empty)
+}
 function signedIn(){
  $('login').hidden=$('authlayout').hidden=true
  $('consoleView').hidden=false
@@ -171,6 +219,8 @@ async function refresh(older=false){
  const v=++version,p=params()
  if(older)p.set($('sortOrder').value==='oldest'?'after':'before',last)
  busy=true
+ $('items').setAttribute('aria-busy','true')
+ if(!older&&!visible.length)$('feedLoading').hidden=false
  try{
  const [stats,data]=await Promise.all([api('stats'),api('events?'+p)])
  if(v!==version)return
@@ -192,13 +242,15 @@ async function refresh(older=false){
  if(!older){$('items').replaceChildren();visible=[]}
  visible.push(...data)
  data.forEach(addEvent)
- if(!visible.length)$('items').append(element('p',t('Keine passenden Ereignisse.')))
+ if(!visible.length)emptyEvents()
  $('more').hidden=data.length<30
+ $('more').textContent=$('sortOrder').value==='oldest'?t('Neuere laden'):t('Ältere laden')
  $('volume').textContent=t('{0} geladen',visible.length)
  $('csv').disabled=$('json').disabled=!visible.length
  syncState()
  $('clear').textContent=filterSource?t('Absenderfilter löschen'):t('Filter löschen')
- }finally{busy=false}
+ renderFilterChips()
+ }finally{busy=false;$('feedLoading').hidden=true;$('items').removeAttribute('aria-busy')}
 }
 function syncState(){
  const time=new Date().toLocaleTimeString(locale)
@@ -217,7 +269,7 @@ function pause(on){
 $('pause').onclick=()=>{pause(!paused);if(!paused)refresh().catch(syncFail)}
 $('more').onclick=()=>{pause(true);refresh(true).catch(fail)}
 let timer
-function update(){clearTimeout(timer);version++;timer=setTimeout(()=>refresh().catch(syncFail),220)}
+function update(){renderFilterChips();clearTimeout(timer);version++;timer=setTimeout(()=>refresh().catch(syncFail),220)}
 function customRange(){
  const custom=$('period').value==='custom'
  $('range').hidden=!custom
@@ -232,7 +284,7 @@ $('period').onchange=()=>{
 }
 $('query').oninput=$('level').onchange=$('category').onchange=$('sortOrder').onchange=$('fromTime').onchange=$('toTime').onchange=update
 $('device').onchange=()=>{filterSource='';update()}
-function clearFilters(){for(const id of ['device','query','period','level','category','fromTime','toTime'])$(id).value='';$('sortOrder').value='newest';filterSource='';customRange()}
+function clearFilters(){for(const id of ['device','query','period','level','category','fromTime','toTime','savedViews'])$(id).value='';$('sortOrder').value='newest';$('deleteView').hidden=true;filterSource='';customRange();renderFilterChips()}
 $('clear').onclick=()=>{clearFilters();update()}
 let savedViews=[]
 function viewQuery(){
@@ -282,7 +334,10 @@ $('deleteView').onclick=async()=>{
 function useDevice(name,src=''){
  clearFilters();filterSource=src
  if(!Array.from($('device').options).some(o=>o.value===name))$('device').add(new Option(name,name))
- $('device').value=name;$('feed').click();$('query').scrollIntoView({block:'center'})
+ $('device').value=name
+ openPanel('feed',{load:false,scroll:false})
+ update()
+ $('query').scrollIntoView({block:'center'})
 }
 function download(format){
  const fields=['id','time','device','source','level','raw']
@@ -293,7 +348,27 @@ function download(format){
 }
 for(const f of ['csv','json'])$(f).onclick=()=>{download(f);$('exportMenu').open=false}
 document.addEventListener('click',e=>{if($('exportMenu').open&&!$('exportMenu').contains(e.target))$('exportMenu').open=false})
-for(const b of document.querySelectorAll('[data-jump]'))b.onclick=()=>$(b.dataset.jump).scrollIntoView({behavior:'smooth',block:'start'})
+function systemJump(id,scroll=true){
+ for(const button of document.querySelectorAll('[data-jump]')){
+  const current=button.dataset.jump===id
+  button.classList.toggle('selected',current)
+  current?button.setAttribute('aria-current','true'):button.removeAttribute('aria-current')
+ }
+ if(scroll)$(id).scrollIntoView({behavior:'smooth',block:'start'})
+}
+for(const b of document.querySelectorAll('[data-jump]'))b.onclick=()=>systemJump(b.dataset.jump)
+let systemScrollFrame=0
+function updateSystemJump(){
+ if($('system').hidden)return
+ const sections=[...document.querySelectorAll('#system h2.group')]
+ let current=sections[0]?.id
+ for(const section of sections)if(section.getBoundingClientRect().top<=110)current=section.id
+ if(current)systemJump(current,false)
+}
+window.addEventListener('scroll',()=>{
+ if(systemScrollFrame)return
+ systemScrollFrame=requestAnimationFrame(()=>{systemScrollFrame=0;updateSystemJump()})
+},{passive:true})
 for(const format of ['csv','json'])$('all'+format.toUpperCase()[0]+format.slice(1)).onclick=async()=>{
  const button=$('all'+format.toUpperCase()[0]+format.slice(1))
  button.disabled=true
@@ -315,10 +390,22 @@ function compact(enabled){
 $('compact').onclick=()=>{
  const enabled=!$('items').classList.contains('compact')
  compact(enabled)
- try{localStorage.setItem('logport-compact',String(enabled))}catch{}
+ store('logport-compact',String(enabled))
 }
-try{compact(localStorage.getItem('logport-compact')==='true')}catch{}
+compact(stored('logport-compact')==='true')
+function collapseDashboard(collapsed,persist=true){
+ $('dashboardContent').hidden=collapsed
+ $('dashboardToggle').setAttribute('aria-expanded',String(!collapsed))
+ $('dashboardToggle').textContent=collapsed?t('Übersicht anzeigen'):t('Übersicht einklappen')
+ $('live').classList.toggle('dashboard-collapsed',collapsed)
+ if(persist)store('logport-dashboard-collapsed',String(collapsed))
+ if(!collapsed&&lastStats)requestAnimationFrame(()=>draw(lastStats,chartIndex))
+}
+$('dashboardToggle').onclick=()=>collapseDashboard(!$('dashboardContent').hidden)
+const dashboardPreference=stored('logport-dashboard-collapsed','')
+collapseDashboard(dashboardPreference===''?matchMedia('(max-width:800px)').matches:dashboardPreference==='true',false)
 
+let chartIndex=-1
 function dashboard(stats){
  lastStats=stats
  const h=stats.hours,peak=Math.max(...h)
@@ -339,7 +426,7 @@ function dashboard(stats){
  }
  if(!top.length)$('sources').append(make('p','hint',t('Keine Meldungen in den letzten 24 Stunden.')))
 }
-function draw(stats){
+function draw(stats,selected=-1){
  const canvas=$('chart'),box=canvas.getBoundingClientRect()
  if(!box.width)return
  const ratio=window.devicePixelRatio||1,w=box.width,h=box.height
@@ -360,9 +447,57 @@ function draw(stats){
   column(i,v,i===23?'#67e8f9':'#0ea5e9')
   if(stats.hour_errors[i])column(i,stats.hour_errors[i],'#fb7185')
  })
+ if(selected>=0&&selected<24){
+  ctx.fillStyle='#f8fafc22';ctx.fillRect(selected*slot,0,slot,h)
+  ctx.strokeStyle='#e2e8f0';ctx.lineWidth=1;ctx.beginPath()
+  ctx.moveTo(selected*slot+.5,0);ctx.lineTo(selected*slot+.5,h);ctx.stroke()
+ }
+}
+function chartIndexAt(clientX){
+ const box=$('chart').getBoundingClientRect()
+ return Math.max(0,Math.min(23,Math.floor((clientX-box.left)/box.width*24)))
+}
+function showChartPoint(index){
+ if(!lastStats)return
+ chartIndex=Math.max(0,Math.min(23,index))
+ const start=lastStats.window_end-86400,from=start+chartIndex*3600,to=from+3600
+ const fmt=ts=>new Date(ts*1000).toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'})
+ $('chartTooltip').textContent=t('{0}–{1} · {2} Logs · {3} Fehler',fmt(from),fmt(to),number(lastStats.hours[chartIndex]),number(lastStats.hour_errors[chartIndex]))
+ $('chartTooltip').hidden=false
+ $('chartTooltip').style.setProperty('--chart-x',((chartIndex+.5)/24*100)+'%')
+ $('chart').setAttribute('aria-label',$('chartTooltip').textContent+'. '+t('Klicken oder Enter drücken, um diese Stunde zu filtern.'))
+ draw(lastStats,chartIndex)
+}
+function hideChartPoint(){
+ chartIndex=-1;$('chartTooltip').hidden=true
+ $('chart').setAttribute('aria-label',t('Ereignisse pro Stunde. Pfeiltasten wählen eine Stunde, Enter filtert sie.'))
+ if(lastStats)draw(lastStats)
+}
+function selectChartHour(index){
+ if(!lastStats)return
+ const start=lastStats.window_end-86400
+ $('period').value='custom'
+ customRange()
+ $('fromTime').value=localInput(start+index*3600)
+ $('toTime').value=localInput(start+(index+1)*3600)
+ $('savedViews').value='';$('deleteView').hidden=true
+ update()
+ $('query').scrollIntoView({block:'center',behavior:'smooth'})
+}
+$('chart').addEventListener('pointermove',e=>showChartPoint(chartIndexAt(e.clientX)))
+$('chart').addEventListener('pointerleave',hideChartPoint)
+$('chart').onclick=e=>selectChartHour(chartIndexAt(e.clientX))
+$('chart').onfocus=()=>showChartPoint(chartIndex<0?23:chartIndex)
+$('chart').onblur=hideChartPoint
+$('chart').onkeydown=e=>{
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+  e.preventDefault();showChartPoint((chartIndex<0?23:chartIndex)+(e.key==='ArrowLeft'?-1:1))
+ }
+ else if(e.key==='Enter'||e.key===' '){e.preventDefault();selectChartHour(chartIndex<0?23:chartIndex)}
+ else if(e.key==='Escape'){hideChartPoint();$('chart').blur()}
 }
 let resizeTimer
-window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(lastStats&&!$('live').hidden)draw(lastStats)},100)})
+window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(lastStats&&!$('live').hidden&&!$('dashboardContent').hidden)draw(lastStats,chartIndex)},100)})
 
 function ruleMode(){
  const f=$('newRule').elements, quiet=f.quiet.checked
@@ -407,6 +542,7 @@ async function rules(){
  if(!all.length)$('list').append(element('p',t('Noch keine Regeln. Erstelle eine Regel direkt aus einer Logmeldung oder über „Neue Regel“.')))
  for(const a of all){
   const card=make('article',a.paused?'paused':''),head=make('div','rulehead'),row=make('div','row')
+  card.setAttribute('role','listitem')
   head.append(make('span','chip'+(a.paused?'':' ok'),a.paused?t('PAUSIERT'):t('AKTIV')),make('h3','',a.name))
   row.append(action(t('Bearbeiten'),()=>edit(a),'small'),action(a.paused?t('Aktivieren'):t('Pausieren'),async()=>{await api('rules/'+a.id,'PUT',{...a,paused:!a.paused});$('newRule').hidden=true;await rules()},'small'),action(t('Löschen'),async()=>{
    if(!await ask({title:t('Regel löschen?'),text:t('„{0}“ wird dauerhaft entfernt. Der bisherige Alarmverlauf bleibt erhalten.',a.name),ok:t('Löschen'),danger:true}))return
@@ -421,6 +557,7 @@ async function rules(){
  if(!log.length)$('history').append(element('p',t('Noch keine Alarme.')))
  for(const item of log){
   const el=element('article',''),time=element('time',when(item.time)),[label,cls]=statusNames[item.status]||[item.status,'']
+  el.setAttribute('role','listitem')
   const chip=make('span','chip '+cls,label);time.title=stamp(item.time)
   if(item.tries)chip.title=t('{0} Zustellversuche',item.tries)
   el.append(time,chip,element('b',serverText(item.rule)),element('span',item.device+(item.count?' · '+t('{0} Treffer',item.count):'')),element('pre',item.raw))
@@ -445,15 +582,20 @@ function inventory(){
  for(const d of known){
   if(![d.device,d.source,d.alias].join(' ').toLowerCase().includes(q))continue
   const row=element('article',''),name=make('div','name')
+  row.setAttribute('role','row')
   name.append(action(d.device,()=>useDevice(d.device,d.source),'linkish'))
   if(d.alias){const chip=make('span','chip info-chip',d.alias===d.device?t('Eigener Name'):t('Künftig: {0}',d.alias));chip.title=t('Gerätename für neue Meldungen von {0}',d.source);name.append(chip)}
-  const cell=(cls,label,value)=>{const el=make('span',cls,value);el.dataset.label=label;return el}
+  const cell=(cls,label,value)=>{const el=make('span',cls,value);el.dataset.label=label;el.setAttribute('role','cell');return el}
+  name.setAttribute('role','cell')
+  const source=make('code','ip',d.source);source.setAttribute('role','cell')
   const age=cell('when',t('Zuletzt'),ago(d.last));age.title=stamp(d.last)
-  row.append(name,make('code','ip',d.source),cell('num',t('Logs'),number(d.count)),cell('num'+(d.errors?' errs':''),t('Fehler'),number(d.errors)),age)
+  row.append(name,source,cell('num',t('Logs'),number(d.count)),cell('num'+(d.errors?' errs':''),t('Fehler'),number(d.errors)),age)
   if(admin){
    const watch=watches.find(w=>w.device===d.device),state=make('span','watch')
+   state.setAttribute('role','cell')
    state.append(watch?make('span','chip '+(watch.silent?'bad':'ok'),watch.silent?t('Keine Meldung'):t('Nach {0} min',watch.minutes)):make('span','when','–'))
    const ops=make('div','ops')
+   ops.setAttribute('role','cell')
    ops.append(action(t('Umbenennen'),()=>rename(d),'small'),action(t('Überwachen'),()=>setWatch(d.device,watch?.minutes),'small'))
    row.append(state,ops)
   }
@@ -518,6 +660,7 @@ async function systemInfo(){
  $('oidcUsers').replaceChildren()
  for(const identity of identities){
   const row=element('article','')
+  row.setAttribute('role','listitem')
   row.append(element('b',identity.name),make('span','chip',identity.role==='admin'?t('Administrator'):t('Lesezugriff')),element('code',identity.subject))
   row.append(action(t('Entfernen'),async()=>{
    if(!await ask({title:t('Identität entfernen?'),text:t('Die SSO-Anmeldung von {0} wird sofort beendet.',identity.name),ok:t('Entfernen'),danger:true}))return
@@ -616,6 +759,7 @@ async function showSessions(){
  $('sessionList').replaceChildren()
  for(const s of list){
   const row=make('div','row')
+  row.setAttribute('role','listitem')
   row.append(element('span',displayAccount(s.user)+' · '+(s.oidc?'SSO':t('Lokal'))+' · '+(s.role==='admin'?t('Administrator'):t('Lesezugriff'))+' · '+stamp(s.activity)),action(t('Abmelden'),async()=>{
    if(!await ask({title:t('Sitzung beenden?'),text:t('Die ausgewählte Anmeldung wird sofort ungültig.'),ok:t('Beenden'),danger:true}))return
    try{await api('sessions/'+s.id,'DELETE');await showSessions()}catch(err){fail(err)}
@@ -634,7 +778,7 @@ function auditText(action){
 }
 async function showAudit(){
  const list=await api('audit')
- $('auditList').replaceChildren(...list.map(a=>{const el=element('p',stamp(a.time)+' · '+displayAccount(a.user)+' · '+auditText(a.action));el.title=a.action;return el}))
+ $('auditList').replaceChildren(...list.map(a=>{const el=element('p',stamp(a.time)+' · '+displayAccount(a.user)+' · '+auditText(a.action));el.setAttribute('role','listitem');el.title=a.action;return el}))
  if(!list.length)$('auditList').append(element('p',t('Noch keine Einträge.')))
 }
 $('reloadSessions').onclick=()=>showSessions().catch(fail)
@@ -771,6 +915,7 @@ function keyList(list){
  if(!list.length)$('keyList').append(make('p','hint',t('Noch keine Schlüssel. Für die Weboberfläche wird keiner benötigt.')))
  for(const k of list){
   const row=element('article',''),who=make('div','who'),title=make('div','rulehead'),[label,cls]=scopeNames[k.scope]||[k.scope,'']
+  row.setAttribute('role','listitem')
   title.append(element('b',k.name),make('span','chip '+cls,label))
   who.append(title,element('span',t('Erstellt am {0}',new Date(k.created*1000).toLocaleDateString(locale))+' · '+(k.used?t('zuletzt genutzt {0}',ago(k.used)):t('noch nicht genutzt'))))
   row.append(who,action(t('Widerrufen'),async()=>{
@@ -810,25 +955,55 @@ function resetSystem(){
  for(const id of ['feedback','notifyFeedback','receiveFeedback','error'])$(id).textContent=''
 }
 const panels={feed:'live',hosts:'devices',alerts:'rules',members:'management',config:'system'}
-for(const [id,panel] of Object.entries(panels)){
- $(id).onclick=()=>{
-  clearTimeout(timer);version++
-  for(const name of Object.keys(panels)){$(name).classList.toggle('selected',name===id);name===id?$(name).setAttribute('aria-current','page'):$(name).removeAttribute('aria-current')}
-  for(const name of Object.values(panels))$(name).hidden=name!==panel
-  $('account').open=false
-  resetSystem()
-  window.scrollTo(0,0)
-  if(id==='members')users().catch(fail)
-  else if(id==='alerts')rules().catch(fail)
-  else if(id==='hosts')devices().catch(fail)
-  else if(id==='config')systemInfo().catch(fail)
-  else refresh().catch(syncFail)
+let activePanel='feed'
+function availablePanel(id){
+ if(!panels[id])return 'feed'
+ if(!admin&&['alerts','members','config'].includes(id))return 'feed'
+ return id
+}
+async function openPanel(id,{persist=true,load=true,scroll=true}={}){
+ id=availablePanel(id);activePanel=id
+ clearTimeout(timer);version++
+ if(authenticated)signedIn()
+ for(const name of Object.keys(panels)){
+  $(name).classList.toggle('selected',name===id)
+  name===id?$(name).setAttribute('aria-current','page'):$(name).removeAttribute('aria-current')
+  $(panels[name]).hidden=name!==id
  }
+ if(persist)store('logport-panel',id)
+ $('account').open=false
+ resetSystem()
+ if(scroll)window.scrollTo(0,0)
+ if(!load)return
+ const panel=$(panels[id]);panel.setAttribute('aria-busy','true')
+ try{
+  await sessionReady
+  if(id==='members')await users()
+  else if(id==='alerts')await rules()
+  else if(id==='hosts')await devices()
+  else if(id==='config'){await systemInfo();requestAnimationFrame(updateSystemJump)}
+  else await refresh()
+ }catch(err){id==='feed'?syncFail(err):fail(err)}
+ finally{panel.removeAttribute('aria-busy')}
+}
+function lastPanel(){
+ return availablePanel(stored('logport-panel','feed'))
+}
+for(const id of Object.keys(panels)){
+ $(id).onclick=()=>openPanel(id)
 }
 setInterval(()=>{if(!busy&&!paused&&!document.hidden&&!$('live').hidden&&$('login').hidden)refresh().catch(syncFail)},4000)
-if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js')
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(err=>console.warn('Service worker registration failed',err))
+function connectionState(online=navigator.onLine){
+ const offline=!online
+ $('connectionBanner').hidden=!offline
+ document.body.classList.toggle('offline',offline)
+}
+window.addEventListener('online',()=>connectionState(true))
+window.addEventListener('offline',()=>connectionState(false))
+connectionState()
 
-let setup={},user=''
+let setup={},user='',sessionReady=Promise.resolve()
 const auth=(path,data)=>api('auth/'+path,'POST',data)
 function show(id){
  for(const el of $('login').children){
@@ -844,11 +1019,11 @@ function submit(id,action){
  $(id).onsubmit=async e=>{
   e.preventDefault()
   const b=e.submitter||$(id).querySelector('button')
-  b.disabled=true
+  b.disabled=true;b.setAttribute('aria-busy','true')
   $('notice').textContent=$('error').textContent=''
   try{await action(Object.fromEntries(new FormData($(id))))}
   catch(err){fail(err)}
-  finally{b.disabled=false}
+  finally{b.disabled=false;b.removeAttribute('aria-busy')}
  }
 }
 $('start').onclick=()=>show('enroll')
@@ -861,7 +1036,7 @@ function session(data){
  $('avatar').textContent=user.slice(0,1)
  $('role').textContent=t('Angemeldet als {0}',user)+' · '+(admin?t('Administrator'):t('Lesezugriff'))
  $('change').hidden=!!data.oidcSession
- loadGroups().catch(fail).finally(()=>loadViews().catch(fail))
+ sessionReady=loadGroups().then(()=>loadViews()).catch(fail)
  if(data.expires)scheduleExpiry(data.expires)
  else auth('status',{}).then(s=>scheduleExpiry(s.expires)).catch(fail)
 }
@@ -897,7 +1072,7 @@ submit('challenge',async p=>{
  const data=await auth('login',{name,password,code:p.totp})
  clearTimeout(challengeTimeout)
  $('signin').reset()
- session(data);await refresh()
+ session(data);await openPanel(lastPanel())
 })
 submit('forgot',async p=>{
  if(p.newPassword!==p.repeat)throw Error(t('Passwörter stimmen nicht überein.'))
@@ -921,7 +1096,7 @@ submit('verify',async p=>{
  $('recovery').textContent=data.recovery
  show('backup')
 })
-$('saved').onclick=()=>{$('recovery').textContent='';refresh().catch(syncFail)}
+$('saved').onclick=()=>{$('recovery').textContent='';openPanel(lastPanel())}
 $('logout').onclick=$('logoutMenu').onclick=async()=>{try{await auth('logout',{})}finally{location.reload()}}
 submit('change',async p=>{
  session(await auth('password',p));$('change').reset();$('notice').textContent=t('Passwort geändert. Andere Sitzungen wurden beendet.')
@@ -939,6 +1114,7 @@ async function users(){
  $('users').replaceChildren()
  for(const u of list){
   const card=element('article',''),who=make('div','who')
+  card.setAttribute('role','listitem')
   who.append(make('span','avatar',u.name.slice(0,1)),element('b',u.name),make('span','chip'+(u.role==='admin'?' info-chip':''),u.role==='admin'?t('Administrator'):t('Lesezugriff')))
   if(u.name===user)who.append(make('span','me',t('Du')))
   card.append(who)
@@ -962,7 +1138,7 @@ function ssoMessage(){
 async function initialScreen(){
  const state=await auth('status',{}),sso=ssoMessage()
  $('oidcLogin').hidden=!state.oidc
- if(state.name){session(state);await refresh();return}
+ if(state.name){session(state);await openPanel(lastPanel());return}
  if(!state.first){show('signin');if(sso)$('error').textContent=sso;return}
  if(!state.allowed)throw Error(t('Die Ersteinrichtung ist von diesem Gerät aus gesperrt.'))
  $('phase').textContent=t('DS LOGPORT · WILLKOMMEN')

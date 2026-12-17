@@ -52,7 +52,7 @@ The data key for TOTP secrets, the OIDC client secret and the stored notificatio
 
 LogPort detects a local reverse proxy automatically: for connections from loopback, the address in `X-Real-IP` counts as the client address for the login rate limit and SETUP_CIDRS. The proxy must therefore always set and overwrite this header itself, as the reverse proxy rules in Synology DSM and nginx with `proxy_set_header X-Real-IP $remote_addr` do. For connections from other addresses, LogPort ignores the header. As a result, processes on the same host that reach the listener directly are treated as trusted.
 
-For iOS, serve the root domain through a trusted HTTPS reverse proxy on the private network and add it to the home screen in Safari. Manifest and icons are included. No offline logs, no web push. The view refreshes every four seconds.
+For iOS, serve the root domain through a trusted HTTPS reverse proxy on the private network and add it to the home screen in Safari. Manifest and icons are included. A service worker keeps the static app shell available while offline, but logs, settings and actions still require the server and no log data is cached. Web push is not provided. The view refreshes every four seconds.
 
 ## 2. Sign-in and accounts
 
@@ -109,6 +109,8 @@ Optional TLS listener via SYSLOG_TLS_ADDR, SYSLOG_CERT_FILE and SYSLOG_KEY_FILE.
 ## 4. Console
 
 The **Overview** shows key figures and an hourly chart of the last 24 hours across all devices. Clicking one of the ten most frequent senders filters the event list.
+
+The selected main section and the overview's collapsed state are remembered in the browser and restored after a reload. On small screens, the overview starts collapsed so the live logs remain immediately reachable.
 
 ### Filters and views
 
@@ -274,18 +276,18 @@ With one core, LogPort accepted 4,000 UDP messages per second without loss and a
 
 ### Tests
 
-The Dockerfile runs `go vet` and the Go tests. GitHub Actions builds AMD64 and ARM64, generates a CycloneDX SBOM per architecture and runs the restore test. For the local integration test with Python, Playwright, Chrome and Docker:
+The Dockerfile runs `go vet` and the Go tests. GitHub Actions builds AMD64 and ARM64, generates a CycloneDX SBOM per architecture and runs the transport, incident, restore and browser-language integration tests. For the local integration test with Python, Playwright, Chrome and Docker:
 
 ```sh
 docker build -t ds-logport:dev .
 python3 test/integration/smoke.py
 ```
 
-The test uses temporary containers and synthetic data. It deliberately starts LogPort with the older variables READ_TOKEN, MCP_WRITE_TOKEN and WEBHOOK_URL and thus also checks that they are imported. It covers MCP, UDP/TCP, webhook, initial setup, text rendering and four window widths. WEBKIT=1 uses WebKit instead of Chrome. For TLS and ingest, there is python3 test/integration/transports.py with OpenSSL. `python3 test/integration/restore.py` tests backup and restore with a real container restart and needs only Python and Docker; GitHub Actions runs it on every build. `node test/i18n/check.mjs` checks that every UI text has an English translation and that every text the server stores (operations and device alerts, audit log) appears in English exactly as in the notification. `python3 test/integration/language.py` checks this in the browser: it creates these messages, SSO and API errors and reads them from the UI in English and German. It needs only Python and Docker, takes about four minutes and runs on every build.
+The test uses temporary containers and synthetic data. It deliberately starts LogPort with the older variables READ_TOKEN, MCP_WRITE_TOKEN and WEBHOOK_URL and thus also checks that they are imported. It covers MCP, UDP/TCP, webhook, initial setup, text rendering and four window widths. WEBKIT=1 uses WebKit instead of Chrome. GitHub Actions runs it on the AMD64 build. For TLS and ingest, there is `python3 test/integration/transports.py` with OpenSSL. `python3 test/integration/restore.py` tests backup and restore with a real container restart and needs only Python and Docker. Both run in GitHub Actions on every build. `node test/i18n/check.mjs` checks that every UI text has an English translation and that every text the server stores (operations and device alerts, audit log) appears in English exactly as in the notification. `python3 test/integration/language.py` checks this in the browser: it creates these messages, SSO and API errors and reads them from the UI in English and German. It needs only Python and Docker, takes about four minutes and runs on every build.
 
 The load test `LOGPORT_IMAGE=ds-logport:dev python3 test/load/load.py` also needs only Python and Docker. It starts LogPort with the Compose limits, creates rules, sends synthetic messages from a second container and reports sent and stored messages, loss, API latency and memory usage per phase. You can set rates, duration, CPU limit and number of rules with environment variables (see the header of the file).
 
-The isolated integration test `LOGPORT_IMAGE=ds-logport:dev python3 test/integration/incidents.py` uses a locally built image and a temporary Python container as the receiver. It checks the template, the MCP preview, the aggregation of matches and the suppression of raw messages.
+The isolated integration test `LOGPORT_IMAGE=ds-logport:dev python3 test/integration/incidents.py` uses a locally built image and a temporary Python container as the receiver. It checks paused MCP rule creation and activation, the template, the MCP preview, the aggregation of matches and the suppression of raw messages. It runs in GitHub Actions on every build.
 
 ### Releases
 

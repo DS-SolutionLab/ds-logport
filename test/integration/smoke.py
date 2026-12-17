@@ -24,7 +24,8 @@ try:
     assert 'serverInfo' in rpc('initialize',dict(protocolVersion='2025-06-18',capabilities={},clientInfo=dict(name='test',version='1')))
     assert 'create_rule' in [t['name'] for t in rpc('tools/list',{})['tools']]
     args=dict(name='Link',match='down',cooldown=60)
-    assert rpc('tools/call',dict(name='create_rule',arguments=args))['structuredContent']['active']
+    created=rpc('tools/call',dict(name='create_rule',arguments=args))['structuredContent']
+    assert created['active'] is False
     mock=docker('run','--rm','-d','--network=container:'+app,'python:3.13-alpine','python','-u','-c',"""
 import http.server,json
 class Mock(http.server.BaseHTTPRequestHandler):
@@ -44,8 +45,8 @@ http.server.HTTPServer(('127.0.0.1',9101),Mock).serve_forever()
         c.sendall(b'AP-Test down <img src=x onerror=alert()> '+b'x'*500+b'\n')
     time.sleep(2)
     assert api('/api/v1/stats')['total']==2
-    assert docker('logs',mock).count('Webhook OK')==1
-    print('MCP, UDP, TCP, webhook OK')
+    assert docker('logs',mock).count('Webhook OK')==0
+    print('MCP creates a paused rule; UDP and TCP storage OK')
     with sync_playwright() as pw:
         browser=pw.webkit.launch() if os.getenv('WEBKIT') else pw.chromium.launch(channel='chrome')
         p=browser.new_page(locale='de-DE')
@@ -75,6 +76,18 @@ http.server.HTTPServer(('127.0.0.1',9101),Mock).serve_forever()
         p.wait_for_selector('#items article')
         assert p.locator("#severity").inner_text()=="1 Fehler · 1 RAW"
         assert p.locator("#hours p").count()==24
+        p.evaluate("""async id => {
+            const current=(await api('rules')).find(rule=>rule.id===id)
+            return api('rules/'+id,'PUT',{...current,paused:false})
+        }""",created['id'])
+        with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as u:
+            u.sendto(b'<14>Dec 15 05:00:00 AP-Test vpn: still down',('127.0.0.1',port('5514/udp')))
+        for _ in range(30):
+            if docker('logs',mock).count('Webhook OK')==1:
+                break
+            time.sleep(.1)
+        assert docker('logs',mock).count('Webhook OK')==1
+        print('Activated MCP rule and webhook OK')
         if os.getenv('PREVIEW'):
             p.set_viewport_size(dict(width=390,height=844))
             p.screenshot(path='/tmp/logport-phone.jpg',quality=78)
@@ -123,12 +136,36 @@ http.server.HTTPServer(('127.0.0.1',9101),Mock).serve_forever()
         p.click('#settings .primary')
         expect(p.locator("#feedback")).to_contain_text("Gespeichert")
         p.click('#feed')
+        p.select_option('#sortOrder','oldest')
+        expect(p.locator('#more')).to_have_text('Neuere laden')
+        p.select_option('#sortOrder','newest')
+        expect(p.locator('#more')).to_have_text('Ältere laden')
         p.select_option('#level','3')
         expect(p.locator("#items article")).to_have_count(1)
+        expect(p.locator('#activeFilters')).to_contain_text('Schweregrad: Error')
         with p.expect_download() as save:
             p.click('#json')
         assert len(json.loads(save.value.path().read_text()))==1
         print('Rule preview, pause, settings, source filter and export OK')
+        p.click('#hosts')
+        p.wait_for_selector('#inventory article')
+        p.reload()
+        p.wait_for_selector('#devices:not([hidden])')
+        expect(p.locator('#hosts')).to_have_attribute('aria-current','page')
+        p.click('#feed')
+        p.wait_for_selector('#items article')
+        p.click('#dashboardToggle')
+        expect(p.locator('#dashboardContent')).to_be_hidden()
+        p.reload()
+        p.wait_for_selector('#items article')
+        expect(p.locator('#dashboardContent')).to_be_hidden()
+        p.click('#dashboardToggle')
+        expect(p.locator('#dashboardContent')).to_be_visible()
+        p.click('#clear')
+        p.locator('#chart').click(position=dict(x=20,y=50))
+        expect(p.locator('#period')).to_have_value('custom')
+        p.click('#clear')
+        p.wait_for_function("navigator.serviceWorker ? navigator.serviceWorker.ready.then(()=>true) : true")
         p.click('#logout')
         p.wait_for_selector('#signin')
         assert p.locator('#totp').get_attribute('autocomplete')=='one-time-code'

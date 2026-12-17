@@ -15,6 +15,8 @@ type savedView struct {
 	Query string `json:"query"`
 }
 
+const maxSavedViews = 50
+
 func initSavedViews() error {
 	_, err := db.Exec("CREATE TABLE IF NOT EXISTS saved_views(id INTEGER PRIMARY KEY,user TEXT NOT NULL,name TEXT NOT NULL,query TEXT NOT NULL,UNIQUE(user,name))")
 	return err
@@ -76,7 +78,7 @@ func savedViewsAPI(api *http.ServeMux, accountsStore *accounts, reply func(http.
 			reply(w, nil, err)
 			return
 		}
-		if count >= 30 {
+		if count >= maxSavedViews {
 			http.Error(w, "view limit reached", 422)
 			return
 		}

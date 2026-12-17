@@ -67,19 +67,25 @@ func TestWatch(t *testing.T) {
 	if _, err := db.Exec("INSERT INTO watches VALUES('AP-Test',5,0)"); err != nil {
 		t.Fatal(err)
 	}
-	for _, t1 := range []int64{0, 299, 301, 410} {
+	for _, t1 := range []int64{0, 299, 300} {
 		if err := checkSilence(e.Time + t1); err != nil {
 			t.Fatal(err)
 		}
+	}
+	var n int
+	if err := db.QueryRow("SELECT count(*) FROM incidents").Scan(&n); err != nil || n != 0 {
+		t.Fatal("device went silent at the exact boundary", n, err)
+	}
+	if err := checkSilence(e.Time + 301); err != nil {
+		t.Fatal(err)
 	}
 	e.Time += 420
 	if err := save(e); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkSilence(e.Time + 1); err != nil {
+	if err := checkSilence(e.Time + 300); err != nil {
 		t.Fatal(err)
 	}
-	var n int
 	if err := db.QueryRow("SELECT count(*) FROM incidents").Scan(&n); err != nil || n != 2 {
 		t.Fatal(n, err)
 	}

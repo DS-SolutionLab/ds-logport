@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -101,4 +102,37 @@ func TestCustomCategoryGroups(t *testing.T) {
 	if db.QueryRow("SELECT count(*) FROM category_rules WHERE category=?", group.Key).Scan(&rules); rules != 0 {
 		t.Fatal("rules of deleted group remain")
 	}
+}
+
+func TestCategoryLimits(t *testing.T) {
+	initDB(t.TempDir() + "/test.db")
+	defer db.Close()
+	api := http.NewServeMux()
+	categoryAPI(api, func(w http.ResponseWriter, v any, err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		json.NewEncoder(w).Encode(v)
+	})
+	call := func(path, body string, status int) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, httptest.NewRequest("POST", path, strings.NewReader(body)))
+		if w.Code != status {
+			t.Fatalf("%s: got %d, want %d: %s", path, w.Code, status, w.Body.String())
+		}
+	}
+	for i := len(builtinGroups); i < maxCategoryGroups; i++ {
+		call("/api/v1/groups", `{"label":"Limit group `+strconv.Itoa(i)+`","color":"teal"}`, 200)
+	}
+	call("/api/v1/groups", `{"label":"One too many","color":"teal"}`, 422)
+
+	var existing int
+	if err := db.QueryRow("SELECT count(*) FROM category_rules").Scan(&existing); err != nil {
+		t.Fatal(err)
+	}
+	for i := existing; i < maxCategoryRules; i++ {
+		call("/api/v1/categories", `{"category":"security","pattern":"limit-rule-`+strconv.Itoa(i)+`"}`, 200)
+	}
+	call("/api/v1/categories", `{"category":"security","pattern":"limit-rule-overflow"}`, 422)
 }

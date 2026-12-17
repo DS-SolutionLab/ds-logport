@@ -191,6 +191,39 @@ func TestAuthRateLimitCapacity(t *testing.T) {
 	call(401)
 }
 
+func TestDeletingAccountRemovesSavedViewsAndSessions(t *testing.T) {
+	initDB(t.TempDir() + "/test.db")
+	defer db.Close()
+	a := newAccounts(ticket())
+	admin := httptest.NewRecorder()
+	if _, err := a.issueSession(admin, httptest.NewRequest("POST", "https://log.example/", nil), "admin", "admin", false); err != nil {
+		t.Fatal(err)
+	}
+	guest := httptest.NewRecorder()
+	if _, err := a.issueSession(guest, httptest.NewRequest("POST", "https://log.example/", nil), "guest", "reader", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO accounts VALUES('guest','reader',x'01',x'02',x'03',0,x'04');
+		INSERT INTO saved_views(user,name,query) VALUES('guest','Router','device=router')`); err != nil {
+		t.Fatal(err)
+	}
+
+	r := httptest.NewRequest("POST", "/api/v1/auth/delete", strings.NewReader(`{"name":"guest"}`))
+	r.AddCookie(admin.Result().Cookies()[0])
+	w := httptest.NewRecorder()
+	a.serve(w, r)
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	var accounts, sessions, views int
+	if err := db.QueryRow("SELECT (SELECT count(*) FROM accounts WHERE name='guest'),(SELECT count(*) FROM web_sessions WHERE user='guest'),(SELECT count(*) FROM saved_views WHERE user='guest')").Scan(&accounts, &sessions, &views); err != nil {
+		t.Fatal(err)
+	}
+	if accounts != 0 || sessions != 0 || views != 0 {
+		t.Fatalf("deleted account state remains: accounts=%d sessions=%d views=%d", accounts, sessions, views)
+	}
+}
+
 func TestFirstStart(t *testing.T) {
 	initDB(t.TempDir() + "/test.db")
 	defer db.Close()

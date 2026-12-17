@@ -59,6 +59,11 @@ func newAccounts(master string) *accounts {
 	if err := initSessions(); err != nil {
 		panic(err)
 	}
+	if _, err := db.Exec(`DELETE FROM saved_views
+		WHERE user NOT LIKE 'oidc:%'
+		AND NOT EXISTS (SELECT 1 FROM accounts WHERE accounts.name=saved_views.user)`); err != nil {
+		panic(err)
+	}
 	key := sha256.Sum256([]byte("DS LogPort TOTP v1:" + master))
 	block, _ := aes.NewCipher(key[:])
 	box, err := cipher.NewGCMWithRandomNonce(block)
@@ -96,12 +101,15 @@ func (a *accounts) issue(g grant, seconds int64) string {
 	a.tokens[id] = g
 	return id
 }
-func (a *accounts) clear(name string) error {
+func (a *accounts) discardTokens(name string) {
 	for k, g := range a.tokens {
 		if g.User == name {
 			delete(a.tokens, k)
 		}
 	}
+}
+func (a *accounts) clear(name string) error {
+	a.discardTokens(name)
 	_, err := db.Exec("DELETE FROM web_sessions WHERE user=?", name)
 	return err
 }
@@ -249,14 +257,27 @@ func (a *accounts) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if path == "delete" && me.Role == "admin" && p.Name != me.User && username.MatchString(p.Name) {
-		if _, err := db.Exec("DELETE FROM accounts WHERE name=?", p.Name); err != nil {
+		tx, err := db.BeginTx(r.Context(), nil)
+		if err != nil {
 			fail()
 			return
 		}
-		if a.clear(p.Name) != nil {
+		defer tx.Rollback()
+		for _, query := range []string{
+			"DELETE FROM accounts WHERE name=?",
+			"DELETE FROM web_sessions WHERE user=?",
+			"DELETE FROM saved_views WHERE user=?",
+		} {
+			if _, err = tx.Exec(query, p.Name); err != nil {
+				fail()
+				return
+			}
+		}
+		if err = tx.Commit(); err != nil {
 			fail()
 			return
 		}
+		a.discardTokens(p.Name)
 		recordAudit(me.User, "Benutzer gelöscht: "+p.Name)
 		out(true)
 		return

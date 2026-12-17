@@ -32,7 +32,7 @@ func checkSilence(now int64) error {
 			rows.Close()
 			return err
 		}
-		if c.silent != (now-c.last >= int64(c.minutes)*60) {
+		if c.silent != (now-c.last > int64(c.minutes)*60) {
 			changes = append(changes, c)
 		}
 	}
