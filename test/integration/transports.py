@@ -13,13 +13,16 @@ def request(path,key,data=None):
     except urllib.error.HTTPError as error:
         return error.code,b''
 with tempfile.TemporaryDirectory() as d:
+    Path(d).chmod(0o755)
     key=secrets.token_hex(32)
     read=secrets.token_hex(32)
     os.environ.update(INGEST_TOKEN=key,READ_TOKEN=read)
     run('openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost','-keyout',d+'/key','-out',d+'/cert')
     Path(d+'/key').chmod(0o644)
-    name=docker('run','-d','--rm','--read-only','--cap-drop=ALL','-v','/data','-v',d+':/tls:ro','-p','127.0.0.1::8080','-p','127.0.0.1::6514','-e','READ_TOKEN','-e','INGEST_TOKEN','-e','SYSLOG_TLS_ADDR=:6514','-e','SYSLOG_CERT_FILE=/tls/cert','-e','SYSLOG_KEY_FILE=/tls/key',os.getenv('LOGPORT_IMAGE','ds-logport:dev'))
+    name=docker('run','-d','--read-only','--cap-drop=ALL','-v','/data','-v',d+':/tls:ro','-p','127.0.0.1::8080','-p','127.0.0.1::6514','-e','READ_TOKEN','-e','INGEST_TOKEN','-e','SYSLOG_TLS_ADDR=:6514','-e','SYSLOG_CERT_FILE=/tls/cert','-e','SYSLOG_KEY_FILE=/tls/key',os.getenv('LOGPORT_IMAGE','ds-logport:dev'))
     try:
+        if docker('inspect','-f','{{.State.Running}}',name) != 'true':
+            raise RuntimeError(docker('logs',name))
         url='http://127.0.0.1:'+docker('port',name,'8080/tcp').split(':')[-1]
         ctx=ssl.create_default_context(cafile=d+'/cert')
         with socket.create_connection(('127.0.0.1',int(docker('port',name,'6514/tcp').split(':')[-1]))) as tcp:
@@ -36,4 +39,4 @@ with tempfile.TemporaryDirectory() as d:
         assert any(e['device']=='router-demo' and e['level']==4 for e in logs)
         print('TLS, octet counting, JSON, token isolation OK')
     finally:
-        docker('rm','-f',name)
+        subprocess.run(['docker','rm','-f',name],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
