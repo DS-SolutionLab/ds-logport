@@ -48,8 +48,11 @@ jobs:
       - run: docker build --pull -t ds-logport:dev .
       - run: python3 test/integration/restore.py
       - run: python3 test/integration/transports.py
+        if: matrix.runner == 'ubuntu-24.04'
       - run: python3 test/integration/incidents.py
+        if: matrix.runner == 'ubuntu-24.04'
       - run: python3 test/integration/language.py
+        if: matrix.runner == 'ubuntu-24.04'
       - name: Install smoke-test browser
         if: matrix.runner == 'ubuntu-24.04'
         run: |

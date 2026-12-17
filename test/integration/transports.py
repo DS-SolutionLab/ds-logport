@@ -24,11 +24,26 @@ with tempfile.TemporaryDirectory() as d:
         if docker('inspect','-f','{{.State.Running}}',name) != 'true':
             raise RuntimeError(docker('logs',name))
         url='http://127.0.0.1:'+docker('port',name,'8080/tcp').split(':')[-1]
+        for _ in range(50):
+            try:
+                with urllib.request.urlopen(url,timeout=1):
+                    break
+            except (OSError, urllib.error.URLError):
+                time.sleep(.1)
+        else:
+            raise RuntimeError(docker('logs',name))
         ctx=ssl.create_default_context(cafile=d+'/cert')
         with socket.create_connection(('127.0.0.1',int(docker('port',name,'6514/tcp').split(':')[-1]))) as tcp:
             with ctx.wrap_socket(tcp,server_hostname='localhost') as s:
                 msg=b'<11>AP-Demo first\nsecond'
                 s.sendall(str(len(msg)).encode()+b' '+msg)
+        deadline=time.monotonic()+5
+        while True:
+            logs=json.loads(request('/api/v1/events',read)[1])
+            if any(e['raw']==msg.decode() for e in logs) or time.monotonic()>=deadline:
+                break
+            time.sleep(.1)
+        assert any(e['raw']==msg.decode() for e in logs), (logs,docker('logs',name))
         data={'device':'router-demo','message':'test','severity':4}
         assert request('/api/v1/ingest',read,data)[0]==401
         assert request('/api/v1/stats',key)[0]==401
@@ -39,7 +54,7 @@ with tempfile.TemporaryDirectory() as d:
             if len(logs)==2 or time.monotonic()>=deadline:
                 break
             time.sleep(.1)
-        assert len(logs)==2 and any(e['raw']==msg.decode() for e in logs)
+        assert len(logs)==2
         assert any(e['device']=='router-demo' and e['level']==4 for e in logs)
         print('TLS, octet counting, JSON, token isolation OK')
     finally:
