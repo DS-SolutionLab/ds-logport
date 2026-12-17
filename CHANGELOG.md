@@ -2,7 +2,17 @@
 
 All notable changes to DS LogPort. Versions follow [Semantic Versioning](https://semver.org/). Container images are published as `ghcr.io/ds-solutionlab/ds-logport:<version>`.
 
-## [Unreleased]
+## [1.0.4] - 2026-12-17
+
+### Added
+
+- Persistent main navigation, a collapsible overview, active-filter chips and an interactive hourly chart.
+- Static offline app-shell caching without caching logs, settings or API data.
+
+### Changed
+
+- Improve responsive layouts, loading and empty states, keyboard navigation and screen-reader semantics.
+- Run transport, MCP incident and browser smoke integration tests in CI.
 
 ### Fixed
 
@@ -10,10 +20,8 @@ All notable changes to DS LogPort. Versions follow [Semantic Versioning](https:/
 - Align saved-view, log-group and category-rule limits with the interface.
 - Remove saved views when local accounts are deleted and clean up orphaned local views on startup.
 - Keep device monitoring recovery reliable at the exact silence-timeout boundary.
-- Update MCP integration tests for paused rule creation and run transport, incident and smoke coverage in CI.
+- Update MCP integration tests for paused rule creation.
 - Show “Load newer” when paging through an oldest-first event view.
-- Keep the selected navigation section after reload, add a collapsible dashboard, sticky active-filter controls and an interactive hourly chart.
-- Improve responsive semantics, keyboard navigation, loading/empty states and offline app-shell availability without caching log data.
 
 ## [1.0.3] - 2026-12-15
 
@@ -85,6 +93,7 @@ First stable release.
 - Grouped login incidents across devices, webhook message redaction and compact log view.
 - Earlier pre-releases: syslog over UDP, TCP and TLS, accounts with TOTP, device monitoring, alert rules, ingest API and MCP endpoint.
 
+[1.0.4]: https://github.com/DS-SolutionLab/ds-logport/releases/tag/v1.0.4
 [1.0.3]: https://github.com/DS-SolutionLab/ds-logport/releases/tag/v1.0.3
 [1.0.2]: https://github.com/DS-SolutionLab/ds-logport/releases/tag/v1.0.2
 [1.0.1]: https://github.com/DS-SolutionLab/ds-logport/releases/tag/v1.0.1
