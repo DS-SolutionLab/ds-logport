@@ -37,6 +37,7 @@ with tempfile.TemporaryDirectory() as d:
             with ctx.wrap_socket(tcp,server_hostname='localhost') as s:
                 msg=b'<11>AP-Demo first\nsecond'
                 s.sendall(str(len(msg)).encode()+b' '+msg)
+                s.unwrap()
         deadline=time.monotonic()+5
         while True:
             logs=json.loads(request('/api/v1/events',read)[1])
