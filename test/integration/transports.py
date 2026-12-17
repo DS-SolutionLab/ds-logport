@@ -33,8 +33,12 @@ with tempfile.TemporaryDirectory() as d:
         assert request('/api/v1/ingest',read,data)[0]==401
         assert request('/api/v1/stats',key)[0]==401
         assert request('/api/v1/ingest',key,data)[0]==204
-        time.sleep(.4)
-        logs=json.loads(request('/api/v1/events',read)[1])
+        deadline=time.monotonic()+5
+        while True:
+            logs=json.loads(request('/api/v1/events',read)[1])
+            if len(logs)==2 or time.monotonic()>=deadline:
+                break
+            time.sleep(.1)
         assert len(logs)==2 and any(e['raw']==msg.decode() for e in logs)
         assert any(e['device']=='router-demo' and e['level']==4 for e in logs)
         print('TLS, octet counting, JSON, token isolation OK')
