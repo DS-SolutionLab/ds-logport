@@ -92,12 +92,11 @@ http.server.HTTPServer(('127.0.0.1',9101),Mock).serve_forever()
             p.set_viewport_size(dict(width=390,height=844))
             p.screenshot(path='/tmp/logport-phone.jpg',quality=78)
         p.set_viewport_size(dict(width=1280,height=900))
-        p.locator("#sources button").first.click()
-        p.wait_for_timeout(200)
+        p.locator("#sources button").filter(has_text="AP-Test").click()
+        expect(p.locator("#device")).to_have_value("AP-Test")
         if os.getenv("PREVIEW"):
             p.evaluate('window.scrollTo(0,0)')
             p.screenshot(path='/tmp/logport-preview.jpg',quality=78)
-        assert p.input_value("#device")=="AP-Test"
         assert not p.locator('#items img').count()
         for w in [320,390,430,1280]:
             p.set_viewport_size(dict(width=w,height=810))
