@@ -142,6 +142,7 @@ http.server.HTTPServer(('127.0.0.1',9101),Mock).serve_forever()
         p.select_option('#level','3')
         expect(p.locator("#items article")).to_have_count(1)
         expect(p.locator('#activeFilters')).to_contain_text('Schweregrad: Error')
+        p.click('#exportMenu > summary')
         with p.expect_download() as save:
             p.click('#json')
         assert len(json.loads(save.value.path().read_text()))==1
