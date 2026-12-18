@@ -108,7 +108,8 @@ async function copy(text,button){
  try{
   await navigator.clipboard.writeText(text)
   const old=button.textContent;button.textContent=t('Kopiert');setTimeout(()=>{button.textContent=old},1500)
- }catch{fail(Error(t('Kopieren nicht möglich. Bitte den Text manuell markieren.')))}
+  return true
+ }catch{fail(Error(t('Kopieren nicht möglich. Bitte den Text manuell markieren.')));return false}
 }
 function ask({title,text='',label='',value='',type='text',ok='OK',danger=false,min,max,maxlength}){
  const dialog=$('modal'),input=$('modalInput')
@@ -348,22 +349,35 @@ function download(format){
 }
 for(const f of ['csv','json'])$(f).onclick=()=>{download(f);$('exportMenu').open=false}
 document.addEventListener('click',e=>{if($('exportMenu').open&&!$('exportMenu').contains(e.target))$('exportMenu').open=false})
+let systemJumpLockUntil=0
 function systemJump(id,scroll=true){
+ if(!['groupReceive','groupData','groupAccess'].includes(id))id='groupReceive'
  for(const button of document.querySelectorAll('[data-jump]')){
   const current=button.dataset.jump===id
   button.classList.toggle('selected',current)
   current?button.setAttribute('aria-current','true'):button.removeAttribute('aria-current')
  }
- if(scroll)$(id).scrollIntoView({behavior:'smooth',block:'start'})
+ store('logport-system-section',id)
+ if(scroll){
+  systemJumpLockUntil=Date.now()+800
+  $(id).scrollIntoView({behavior:'smooth',block:'start'})
+ }
 }
 for(const b of document.querySelectorAll('[data-jump]'))b.onclick=()=>systemJump(b.dataset.jump)
 let systemScrollFrame=0
 function updateSystemJump(){
- if($('system').hidden)return
- const sections=[...document.querySelectorAll('#system h2.group')]
+ if($('system').hidden||Date.now()<systemJumpLockUntil)return
+ const sections=[...document.querySelectorAll('#system [data-settings-section]')]
  let current=sections[0]?.id
  for(const section of sections)if(section.getBoundingClientRect().top<=110)current=section.id
  if(current)systemJump(current,false)
+}
+function restoreSystemSection(){
+ const id=stored('logport-system-section','')
+ if(!id)return
+ systemJumpLockUntil=Date.now()+500
+ systemJump(id,false)
+ requestAnimationFrame(()=>$(id).scrollIntoView({behavior:'auto',block:'start'}))
 }
 window.addEventListener('scroll',()=>{
  if(systemScrollFrame)return
@@ -632,31 +646,82 @@ async function devices(){
 $('findDevice').oninput=inventory
 
 let pendingID=''
+let generatedKeyPending=false
 const scopeNames={read:[t('Lesen'),'info-chip'],write:[t('Lesen + Regeln (MCP)'),'warn-chip'],ingest:[t('Einliefern'),'ok']}
 function tiles(d){
  $('details').replaceChildren()
  for(const [label,value] of [[t('Version'),d.version],[t('Gespeicherte Meldungen'),number(d.events)],[t('Datenbank'),decimal(d.size/1048576)+' MiB'],[t('Webhook-Warteschlange'),d.webhook.kind?number(d.pending):t('Aus')],[t('Empfangsfehler seit Start'),number(d.dropped)]]){
-  const el=element('article',label);el.append(element('b',String(value)));$('details').append(el)
+  const el=element('article',label);el.className='system-metric';el.append(element('b',String(value)));$('details').append(el)
  }
  $('listen').textContent=t('Syslog über UDP und TCP auf {0}',d.syslog)+(d.tls?t(' · TLS auf {0}',d.tls):'')
 }
+function renderHealth(health,backups){
+ const available=health.free_bytes??0
+ const problems=health.problems||[]
+ const healthy=health.ok&&available>=512*1048576&&health.pending<100
+ $('systemHealthBadge').textContent=healthy?t('Bereit'):t('Prüfung erforderlich')
+ $('systemHealthBadge').className='health-badge '+(healthy?'ok':'failed')
+ $('healthState').textContent=(healthy?t('Bereit'):t('Prüfung erforderlich'))+' · '+(health.database?t('Datenbank OK'):t('Datenbank Fehler'))+' · '+(health.storage?t('Speicher {0} GiB frei',decimal(available/1073741824)):t('Speicher Fehler'))+' · '+t('Empfangsfehler seit Start {0}',health.dropped)+' · '+t('Warteschlange {0}',health.pending)
+ $('healthState').className='health-summary'+(healthy?'':' failed')
+ $('opsProblems').replaceChildren(...problems.map(p=>element('li',t(p.title)+' · '+serverText(p.detail)+' · '+t('seit {0}',stamp(p.since)))))
+ $('opsProblems').hidden=!problems.length
+ $('backupList').replaceChildren()
+ if(!backups.length)$('backupList').append(element('p',t('Noch keine lokalen Sicherungen.')))
+ for(const b of backups){
+  const row=make('div','row'),link=element('a',t('Herunterladen'))
+  link.href='/api/v1/backups/'+encodeURIComponent(b.name)
+  const name=element('span',backupLabel(b.name)+' · '+decimal(b.size/1048576)+' MiB');name.title=b.name
+  row.append(name,link,action(t('Wiederherstellen'),async()=>{
+   if(!await ask({title:t('Sicherung wiederherstellen?'),text:t('Alle Änderungen seit {0} gehen verloren. Der Container wird neu gestartet und die Anmeldung kann ungültig werden. Fortfahren?',backupLabel(b.name)),ok:t('Wiederherstellen'),danger:true}))return
+   try{$('backupFeedback').textContent=t('Wiederherstellung vorbereitet. Container startet neu …');await api('backups/restore','POST',{name:b.name});setTimeout(()=>location.reload(),5000)}
+   catch(err){$('backupFeedback').textContent=err.message}
+  },'small'))
+  $('backupList').append(row)
+ }
+}
+let systemStatusBusy=false
+async function refreshSystemStatus(){
+ if(systemStatusBusy||$('system').hidden)return
+ systemStatusBusy=true
+ $('systemHealthBadge').setAttribute('aria-busy','true')
+ try{
+  const [d,health,backups]=await Promise.all([api('settings'),api('health'),api('backups')])
+  snapshot=d
+  tiles(d)
+  renderHealth(health,backups)
+ }catch(err){
+  $('systemHealthBadge').textContent=t('Aktualisierung fehlgeschlagen')
+  $('systemHealthBadge').className='health-badge failed'
+  $('healthState').textContent=t('Aktualisierung fehlgeschlagen. Erneut versuchen.')
+  $('healthState').className='health-summary failed'
+  if(!document.hidden)console.warn('System status refresh failed',err)
+ }finally{
+  systemStatusBusy=false
+  $('systemHealthBadge').removeAttribute('aria-busy')
+ }
+}
 async function systemInfo(){
+ const dirtySystemRoots=new Set(systemDraftRoots().filter(systemRootHasDrafts))
  const [d,list,oidc,identities,categoryRules,health,backups]=await Promise.all([api('settings'),api('keys'),api('oidc/config'),api('oidc/users'),api('categories'),api('health'),api('backups')])
  snapshot=d
  tiles(d)
  renderHealth(health,backups)
- $('receive').elements.senders.value=d.senders
- $('senderWarn').hidden=!!d.senders
- notifyState(d)
- $('settings').elements.days.value=d.days
- $('sessionSettings').elements.minutes.value=d.sessionMinutes
+ if(!dirtySystemRoots.has($('receive'))){
+  $('receive').elements.senders.value=d.senders
+  $('senderWarn').hidden=!!d.senders
+ }
+ if(!dirtySystemRoots.has($('notify')))notifyState(d)
+ if(!dirtySystemRoots.has($('settings')))$('settings').elements.days.value=d.days
+ if(!dirtySystemRoots.has($('sessionSettings')))$('sessionSettings').elements.minutes.value=d.sessionMinutes
  const o=$('oidcSettings').elements
- o.issuer.value=oidc.issuer;o.clientId.value=oidc.clientId;o.clientSecret.value=''
- o.clientSecret.placeholder=oidc.hasSecret?t('Gespeichert · leer lassen zum Beibehalten'):t('Noch kein Client-Secret gespeichert')
- $('oidcDiscovery').hidden=!oidc.issuer
- $('oidcDiscovery').textContent=oidc.issuer?t('Gespeicherte Discovery-Adresse: {0}',oidc.issuer.replace(/\/$/,'')+'/.well-known/openid-configuration'):''
- o.redirectUrl.value=oidc.redirectUrl||location.origin+'/api/v1/oidc/callback'
- $('oidcDisable').hidden=!oidc.issuer
+ if(!dirtySystemRoots.has($('oidcSettings'))){
+  o.issuer.value=oidc.issuer;o.clientId.value=oidc.clientId;o.clientSecret.value=''
+  o.clientSecret.placeholder=oidc.hasSecret?t('Gespeichert · leer lassen zum Beibehalten'):t('Noch kein Client-Secret gespeichert')
+  $('oidcDiscovery').hidden=!oidc.issuer
+  $('oidcDiscovery').textContent=oidc.issuer?t('Gespeicherte Discovery-Adresse: {0}',oidc.issuer.replace(/\/$/,'')+'/.well-known/openid-configuration'):''
+  o.redirectUrl.value=oidc.redirectUrl||location.origin+'/api/v1/oidc/callback'
+  $('oidcDisable').hidden=!oidc.issuer
+ }
  $('oidcUsers').replaceChildren()
  for(const identity of identities){
   const row=element('article','')
@@ -668,28 +733,6 @@ async function systemInfo(){
   },'small danger'))
   $('oidcUsers').append(row)
  }
- function renderHealth(health,backups){
-  const available=health.free_bytes??0
-  const problems=health.problems||[]
-  const healthy=health.ok&&available>=512*1048576&&health.pending<100
-  $('healthState').textContent=(healthy?t('Bereit'):t('Prüfung erforderlich'))+' · '+(health.database?t('Datenbank OK'):t('Datenbank Fehler'))+' · '+(health.storage?t('Speicher {0} GiB frei',decimal(available/1073741824)):t('Speicher Fehler'))+' · '+t('Empfangsfehler seit Start {0}',health.dropped)+' · '+t('Warteschlange {0}',health.pending)
-  $('healthState').className=healthy?'state':'state failed'
-  $('opsProblems').replaceChildren(...problems.map(p=>element('li',t(p.title)+' · '+serverText(p.detail)+' · '+t('seit {0}',stamp(p.since)))))
-  $('opsProblems').hidden=!problems.length
-  $('backupList').replaceChildren()
-  if(!backups.length)$('backupList').append(element('p',t('Noch keine lokalen Sicherungen.')))
-  for(const b of backups){
-   const row=make('div','row'),link=element('a',t('Herunterladen'))
-   link.href='/api/v1/backups/'+encodeURIComponent(b.name)
-   const name=element('span',backupLabel(b.name)+' · '+decimal(b.size/1048576)+' MiB');name.title=b.name
-   row.append(name,link,action(t('Wiederherstellen'),async()=>{
-    if(!await ask({title:t('Sicherung wiederherstellen?'),text:t('Alle Änderungen seit {0} gehen verloren. Der Container wird neu gestartet und die Anmeldung kann ungültig werden. Fortfahren?',backupLabel(b.name)),ok:t('Wiederherstellen'),danger:true}))return
-    try{$('backupFeedback').textContent=t('Wiederherstellung vorbereitet. Container startet neu …');await api('backups/restore','POST',{name:b.name});setTimeout(()=>location.reload(),5000)}
-    catch(err){$('backupFeedback').textContent=err.message}
-   },'small'))
-   $('backupList').append(row)
-  }
- }
  $('backupNow').onclick=async()=>{
   $('backupNow').disabled=true
   try{await api('backups','POST',{});$('backupFeedback').textContent=t('Sicherung erstellt. Kopie außerhalb der NAS aufbewahren.');await systemInfo()}
@@ -697,23 +740,27 @@ async function systemInfo(){
   finally{$('backupNow').disabled=false}
  }
  keyList(list)
- groupList()
- $('categoryRules').replaceChildren()
- for(const rule of categoryRules){
+ if(!dirtySystemRoots.has($('groupList')))groupList()
+ if(!dirtySystemRoots.has($('categoryRules'))){
+  $('categoryRules').replaceChildren()
+  for(const rule of categoryRules){
   const row=make('div','row'),pattern=document.createElement('input'),group=document.createElement('select')
   pattern.value=rule.pattern;pattern.setAttribute('aria-label',t('Suchtext für {0}',rule.pattern));pattern.maxLength=120
   for(const g of groups)if(g.key!=='other')group.add(new Option(groupName(g.key),g.key))
   group.value=rule.category;group.setAttribute('aria-label',t('Gruppe für {0}',rule.pattern))
   row.append(pattern,group,action(t('Speichern'),async()=>{
    await api('categories/'+rule.id,'PUT',{pattern:pattern.value,category:group.value})
+   captureSystemBaseline($('categoryRules'),[pattern,group])
    await systemInfo();if(!paused)await refresh()
   },'small'),action(t('Entfernen'),async()=>{
    if(!await ask({title:t('Gruppenregel entfernen?'),text:t('Die Einordnung vorhandener Meldungen wird neu berechnet.'),ok:t('Entfernen'),danger:true}))return
    await api('categories/'+rule.id,'DELETE');await systemInfo();if(!paused)await refresh()
   },'small danger'))
   $('categoryRules').append(row)
+  }
  }
  await Promise.all([showSessions(),showAudit()])
+ for(const root of systemDraftRoots())if(!dirtySystemRoots.has(root))captureSystemBaseline(root)
 }
 function groupList(){
  $('groupList').replaceChildren()
@@ -727,7 +774,7 @@ function groupList(){
   const count=make('span','when',g.key==='other'?t('Ohne Treffer'):g.rules===1?t('1 Regel'):t('{0} Regeln',g.rules))
   const save=action(t('Speichern'),async()=>{
    const typed=name.value.trim(),label=typed===groupDefaults[g.key]?'':typed
-   try{await api('groups/'+g.key,'PUT',{label,color:color.value});$('groupFeedback').textContent=t('Gruppe gespeichert.');await afterGroupChange()}
+   try{await api('groups/'+g.key,'PUT',{label,color:color.value});captureSystemBaseline($('groupList'),[name,color]);$('groupFeedback').textContent=t('Gruppe gespeichert.');await afterGroupChange()}
    catch(err){$('groupFeedback').textContent=err.message}
   },'small')
   const ops=make('div','ops');ops.append(save)
@@ -802,6 +849,8 @@ function notifyState(d){
  f.notifyLang.value=d.notifyLang||'de'
  pendingID='';$('yaml').textContent='';$('haPreview').hidden=true;$('haWizard').open=hook.kind!=='ha'
  $('endpoint').textContent=hook.kind==='ha'?t('Aktiv · Home Assistant unter {0}',hook.origin):hook.kind==='custom'?t('Aktiv · Eigene Adresse bei {0}',hook.origin):t('Aus · Alarme erscheinen nur im Alarmverlauf.')
+ $('notificationState').textContent=hook.kind?t('Aktiv'):t('Aus')
+ $('notificationState').classList.toggle('on',!!hook.kind)
  $('testHook').hidden=!hook.kind
  notifyMode()
 }
@@ -821,6 +870,7 @@ $('receive').onsubmit=async e=>{
   e.target.elements.senders.value=snapshot.senders
   $('senderWarn').hidden=!!snapshot.senders
   $('receiveFeedback').textContent=snapshot.senders?t('Gespeichert. Nur diese Absender werden angenommen.'):t('Gespeichert. Alle Absender werden angenommen.')
+  captureSystemBaseline(e.target)
  }catch(err){$('receiveFeedback').textContent=err.message}
 }
 $('adoptSenders').onclick=async()=>{
@@ -837,6 +887,7 @@ $('sessionSettings').onsubmit=async e=>{
  try{
   await api('settings','POST',{sessionMinutes:Number(e.target.elements.minutes.value)})
   $('sessionFeedback').textContent=t('Gespeichert.')
+  captureSystemBaseline(e.target)
   await checkExpiry()
  }catch(err){$('sessionFeedback').textContent=err.message}
 }
@@ -845,6 +896,7 @@ $('oidcSettings').onsubmit=async e=>{
  const f=e.target.elements
  try{
   await api('oidc/config','POST',{issuer:f.issuer.value,clientId:f.clientId.value,clientSecret:f.clientSecret.value,redirectUrl:f.redirectUrl.value})
+  captureSystemBaseline(e.target)
   await systemInfo();$('oidcFeedback').textContent=t('SSO gespeichert.')
  }catch(err){$('oidcFeedback').textContent=err.message}
 }
@@ -883,6 +935,7 @@ $('notify').onsubmit=async e=>{
   await api('settings','POST',body)
   snapshot=await api('settings');tiles(snapshot);notifyState(snapshot)
   $('notifyFeedback').textContent=t('Gespeichert.')
+  captureSystemBaseline(e.target)
  }catch(err){$('notifyFeedback').textContent=err.message}
 }
 $('testHook').onclick=async()=>{
@@ -939,18 +992,51 @@ $('newKey').onsubmit=async e=>{
    ?'curl -X POST '+base+'/api/v1/ingest \\\n  -H "'+auth+'" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"device":"Backup","severity":6,"message":"'+t('Sicherung abgeschlossen')+'"}\''
    :(p.scope==='read'?'curl -H "'+auth+'" "'+base+'/api/v1/events?limit=20"\n\n':'')+t('MCP-Server (Streamable HTTP): {0}',base+'/mcp')+'\nHeader: '+auth
   $('keyResult').hidden=false
+  generatedKeyPending=true
+  captureSystemBaseline(e.target)
   keyList(await api('keys'))
  }catch(err){fail(err)}finally{b.disabled=false}
 }
-$('copyKey').onclick=()=>copy($('newKeyValue').textContent,$('copyKey'))
+$('copyKey').onclick=async()=>{if(await copy($('newKeyValue').textContent,$('copyKey')))generatedKeyPending=false}
 $('settings').onsubmit=async e=>{
  e.preventDefault();const days=Number(e.target.elements.days.value)
  if(days<snapshot.days&&!await ask({title:t('Aufbewahrung verkürzen?'),text:t('Meldungen und Alarme, die älter als {0} Tage sind, werden bei der nächsten stündlichen Bereinigung dauerhaft gelöscht.',days),ok:t('Verkürzen'),danger:true}))return
- try{await api('settings','POST',{days});snapshot.days=days;$('feedback').textContent=t('Gespeichert.')}catch(err){$('feedback').textContent=err.message}
+ try{await api('settings','POST',{days});snapshot.days=days;$('feedback').textContent=t('Gespeichert.');captureSystemBaseline(e.target)}catch(err){$('feedback').textContent=err.message}
+}
+const systemControlBaselines=new WeakMap()
+function systemControls(root){
+ return [...root.querySelectorAll('input,select,textarea')]
+}
+function systemControlValue(control){
+ return control.type==='checkbox'||control.type==='radio'?String(control.checked):control.value
+}
+function systemDraftRoots(){
+ return [...$('system').querySelectorAll('form'),$('groupList'),$('categoryRules')].filter(Boolean)
+}
+function captureSystemBaseline(root,controls=systemControls(root)){
+ if(!root?.isConnected)return
+ for(const control of controls)systemControlBaselines.set(control,systemControlValue(control))
+}
+function systemRootHasDrafts(root){
+ return systemControls(root).some(control=>systemControlBaselines.has(control)&&systemControlBaselines.get(control)!==systemControlValue(control))
+}
+function captureSystemBaselines(force=false){
+ for(const root of systemDraftRoots()){
+  const controls=systemControls(root)
+  captureSystemBaseline(root,controls.filter(control=>force||!systemControlBaselines.has(control)||systemControlBaselines.get(control)===systemControlValue(control)))
+ }
+}
+function hasSystemDrafts(){
+ return pendingID||generatedKeyPending||systemDraftRoots().some(systemRootHasDrafts)
+}
+async function confirmSystemDiscard(){
+ if(activePanel!=='config'||!hasSystemDrafts())return true
+ return !!await ask({title:t('Ungespeicherte Änderungen verwerfen?'),text:t('Im Systembereich sind noch nicht gespeicherte Eingaben vorhanden. Beim Verlassen gehen sie verloren.'),ok:t('Verwerfen'),danger:true})
 }
 function resetSystem(){
  pendingID='';$('yaml').textContent='';$('haPreview').hidden=true
  $('newKey').reset();$('keyResult').hidden=true;$('newKeyValue').textContent=$('keyUsage').textContent=''
+ generatedKeyPending=false
  $('inviteResult').hidden=true;$('invitation').textContent=''
  for(const id of ['feedback','notifyFeedback','receiveFeedback','error'])$(id).textContent=''
 }
@@ -962,7 +1048,18 @@ function availablePanel(id){
  return id
 }
 async function openPanel(id,{persist=true,load=true,scroll=true}={}){
- id=availablePanel(id);activePanel=id
+ id=availablePanel(id)
+ if(id===activePanel&&id==='config'){
+  if(scroll)restoreSystemSection()
+  if(load)refreshSystemStatus()
+  return
+ }
+ if(activePanel==='config'&&id!=='config'){
+  if(hasSystemDrafts()&&!await confirmSystemDiscard())return
+  resetSystem()
+  captureSystemBaselines(true)
+ }
+ activePanel=id
  clearTimeout(timer);version++
  if(authenticated)signedIn()
  for(const name of Object.keys(panels)){
@@ -981,7 +1078,7 @@ async function openPanel(id,{persist=true,load=true,scroll=true}={}){
   if(id==='members')await users()
   else if(id==='alerts')await rules()
   else if(id==='hosts')await devices()
-  else if(id==='config'){await systemInfo();requestAnimationFrame(updateSystemJump)}
+  else if(id==='config'){await systemInfo();restoreSystemSection()}
   else await refresh()
  }catch(err){id==='feed'?syncFail(err):fail(err)}
  finally{panel.removeAttribute('aria-busy')}
@@ -993,6 +1090,7 @@ for(const id of Object.keys(panels)){
  $(id).onclick=()=>openPanel(id)
 }
 setInterval(()=>{if(!busy&&!paused&&!document.hidden&&!$('live').hidden&&$('login').hidden)refresh().catch(syncFail)},4000)
+setInterval(()=>{if(authenticated&&!document.hidden&&!$('system').hidden)refreshSystemStatus()},30000)
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(err=>console.warn('Service worker registration failed',err))
 function connectionState(online=navigator.onLine){
  const offline=!online
@@ -1097,7 +1195,12 @@ submit('verify',async p=>{
  show('backup')
 })
 $('saved').onclick=()=>{$('recovery').textContent='';openPanel(lastPanel())}
-$('logout').onclick=$('logoutMenu').onclick=async()=>{try{await auth('logout',{})}finally{location.reload()}}
+$('logout').onclick=$('logoutMenu').onclick=async()=>{
+ if(hasSystemDrafts()&&!await confirmSystemDiscard())return
+ resetSystem()
+ captureSystemBaselines(true)
+ try{await auth('logout',{})}finally{location.reload()}
+}
 submit('change',async p=>{
  session(await auth('password',p));$('change').reset();$('notice').textContent=t('Passwort geändert. Andere Sitzungen wurden beendet.')
 })
@@ -1163,6 +1266,12 @@ async function checkExpiry(){
  scheduleExpiry(state.expires)
 }
 setInterval(()=>{if(authenticated&&!document.hidden)checkExpiry().catch(fail)},30000)
+window.addEventListener('beforeunload',event=>{
+ if(activePanel==='config'&&hasSystemDrafts()){
+  event.preventDefault()
+  event.returnValue=''
+ }
+})
 for(const name of ['pointerdown','keydown','touchstart','wheel'])document.addEventListener(name,()=>{
  if(!authenticated||Date.now()-lastActivity<60000)return
  lastActivity=Date.now()

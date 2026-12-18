@@ -29,7 +29,7 @@ func create(ctx context.Context, _ *mcp.CallToolRequest, p Proposal) (*mcp.CallT
 	return nil, map[string]any{"id": id, "active": false, "note": "Rule created paused. An administrator must activate it in the DS LogPort web UI."}, nil
 }
 
-const version = "1.0.4"
+const version = "1.0.5"
 
 func mcpEndpoint(write bool) http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{Name: "ds-logport", Version: version}, nil)

@@ -33,6 +33,8 @@ http://127.0.0.1:18080 öffnen und das erste Admin-Konto direkt anlegen. Solange
 
 Alles Weitere wird in der Weboberfläche unter **System** eingestellt und in der Datenbank gespeichert: erlaubte Syslog-Absender, Aufbewahrung, Benachrichtigung (Home Assistant oder eigene HTTPS-URL) und Zugriffsschlüssel. Gerätenamen werden unter **Geräte** vergeben, Konten unter **Benutzer**. Änderungen wirken sofort ohne Neustart. Es müssen keine Schlüssel oder Token angelegt werden.
 
+Die Systemseite bündelt die Einstellungen in **Empfang**, **Daten** und **Zugang**, aktualisiert den Betriebsstatus alle 30 Sekunden und stellt den aktiven Haupt- sowie Systembereich nach einem Neuladen wieder her. Vor dem Verwerfen ungespeicherter Formulareingaben wird gewarnt. Auf kleinen Bildschirmen wird die Bereichsnavigation zu einer kompakten Leiste.
+
 | Variable | Funktion |
 |---|---|
 | HTTP_ADDR | Bind-Adresse für Web und API, Standard :8080. Im Hostnetz auf Loopback setzen, z. B. 127.0.0.1:18080. |

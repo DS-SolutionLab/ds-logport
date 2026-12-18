@@ -33,6 +33,8 @@ Open http://127.0.0.1:18080 and create the first admin account right away. As lo
 
 Everything else is configured in the web interface under **System** and stored in the database: allowed syslog senders, retention, notifications (Home Assistant or a custom HTTPS URL) and access keys. You assign device names under **Devices** and manage accounts under **Users**. Changes take effect immediately without a restart. You do not need to create any keys or tokens.
 
+The System page groups configuration into **Reception**, **Data** and **Access**, refreshes its live health summary every 30 seconds and remembers the active main and System section after a reload. It warns before unsaved form changes are discarded. On small screens, the section navigation becomes a compact horizontal bar.
+
 | Variable | Purpose |
 |---|---|
 | HTTP_ADDR | Bind address for web and API, default :8080. With host networking, set it to loopback, e.g. 127.0.0.1:18080. |

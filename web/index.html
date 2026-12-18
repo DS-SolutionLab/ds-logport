@@ -112,66 +112,67 @@
 <form id="invite" class="card"><h2>Konto einladen</h2><label>Benutzername<input name="name" placeholder="z. B. anna" required autocapitalize="off" aria-label="Neuer Benutzername"></label><label>Rolle<select name="role" aria-label="Rolle"><option value="reader">Lesezugriff</option><option value="admin">Administrator</option></select></label><button class="primary">Einladung erstellen</button>
 <div id="inviteResult" hidden><p id="inviteInfo"></p><code id="invitation"></code><button type="button" id="copyInvite">Code kopieren</button></div></form></div></section>
 
-<section id="system" hidden><div class="pagehead"><div><h1>System</h1><p class="sub">Alle Einstellungen werden hier verwaltet und in der Datenbank gespeichert.</p></div></div><nav class="jump system-jump" aria-label="Bereiche"><button type="button" data-jump="groupReceive" aria-current="true">Empfang</button><button type="button" data-jump="groupData">Daten</button><button type="button" data-jump="groupAccess">Zugang</button></nav>
-<div id="details"></div>
+<section id="system" hidden>
+<div class="pagehead settings-pagehead"><div><h1>System</h1><p class="sub">Alle Einstellungen werden hier verwaltet und in der Datenbank gespeichert.</p></div><span id="systemHealthBadge" class="health-badge checking" role="status" aria-live="polite">Prüfe …</span></div>
+<div class="settings-shell">
+<aside class="settings-sidebar"><p class="settings-sidebar-label">Systembereiche</p>
+<nav class="jump system-jump" aria-label="Bereiche">
+<button type="button" data-jump="groupReceive" aria-current="true"><span class="settings-nav-index">01</span><span class="settings-nav-copy"><b>Empfang</b><small>Syslog und Alarme</small></span></button>
+<button type="button" data-jump="groupData"><span class="settings-nav-index">02</span><span class="settings-nav-copy"><b>Daten</b><small>Speicher und Sicherung</small></span></button>
+<button type="button" data-jump="groupAccess"><span class="settings-nav-index">03</span><span class="settings-nav-copy"><b>Zugang</b><small>Identitäten und API</small></span></button>
+</nav>
+</aside>
+<div class="settings-main">
+<section class="system-overview" aria-labelledby="systemOverviewTitle"><div class="system-overview-head"><div><small>Live-Status</small><h2 id="systemOverviewTitle">Systemübersicht</h2><p>Versionsstand, Datenmenge, Benachrichtigung und Empfang auf einen Blick.</p></div></div><div id="details" class="system-metrics" aria-live="polite"></div></section>
 
-<h2 class="group" id="groupReceive">Empfang und Benachrichtigung</h2>
-<div class="sections">
-<form id="receive" class="card"><h2>Syslog-Empfang</h2><p id="listen" class="hint"></p>
+<section class="settings-section" id="groupReceive" data-settings-section>
+<div class="settings-section-head"><span class="settings-section-index">01</span><div><h2 class="group">Empfang und Benachrichtigung</h2><p>Syslog-Quellen, Zustellung von Alarmen und automatische Log-Gruppen verwalten.</p></div></div>
+<div class="settings-grid">
+<form id="receive" class="card settings-card">
+<div class="settings-card-head"><div><span class="settings-card-index">01</span><h2>Syslog-Empfang</h2></div></div><p id="listen" class="settings-card-intro"></p>
 <label>Erlaubte Absender<textarea name="senders" rows="3" spellcheck="false" placeholder="Leer lassen, um alle Absender anzunehmen"></textarea></label>
 <p class="hint">IP-Adressen oder Netze, getrennt durch Komma oder Zeilenumbruch, z. B. <code>10.0.0.0/16, 192.168.1.20</code>. Meldungen anderer Absender werden verworfen.</p>
 <p id="senderWarn" class="alertnote" hidden>Ohne Liste kann jeder im Netz Meldungen unter beliebigem Gerätenamen einliefern. Übernimm die bisherigen Absender und prüfe die Liste vor dem Speichern.</p>
-<div class="formfoot"><output id="receiveFeedback"></output><button type="button" id="adoptSenders">Bekannte Absender übernehmen</button><button class="primary">Speichern</button></div></form>
-<form id="notify" class="card"><h2>Benachrichtigung</h2><p id="endpoint" class="state"></p>
+<div class="formfoot settings-card-foot"><output id="receiveFeedback"></output><button type="button" id="adoptSenders" class="ghost">Bekannte Absender übernehmen</button><button class="primary">Speichern</button></div></form>
+<form id="notify" class="card settings-card">
+<div class="settings-card-head"><div><span class="settings-card-index">02</span><h2>Benachrichtigung</h2></div><span id="notificationState" class="settings-card-state">Aus</span></div><p id="endpoint" class="state"></p>
 <div class="segmented" role="radiogroup" aria-label="Ziel"><label><input type="radio" name="mode" value="">Aus</label><label><input type="radio" name="mode" value="ha">Home Assistant</label><label><input type="radio" name="mode" value="custom">Eigene URL</label></div>
 <div id="haField"><label>Adresse von Home Assistant<input name="origin" type="url" autocomplete="off" placeholder="https://homeassistant.example:8123"></label>
-<details id="haWizard"><summary>Webhook-ID und Automation erzeugen</summary>
-<p class="hint">Die Vorlage legt in Home Assistant eine Benachrichtigung an und enthält eine geheime Webhook-ID. Füge sie unter Einstellungen › Automationen › Neue Automation im YAML-Editor ein und speichere danach hier.</p>
-<button type="button" id="generate">Vorlage erzeugen</button>
-<div id="haPreview" hidden><pre id="yaml"></pre><button type="button" id="copyYaml">Vorlage kopieren</button></div></details></div>
+<details id="haWizard"><summary>Webhook-ID und Automation erzeugen</summary><p class="hint">Die Vorlage legt in Home Assistant eine Benachrichtigung an und enthält eine geheime Webhook-ID. Füge sie unter Einstellungen › Automationen › Neue Automation im YAML-Editor ein und speichere danach hier.</p><button type="button" id="generate">Vorlage erzeugen</button><div id="haPreview" hidden><pre id="yaml"></pre><button type="button" id="copyYaml">Vorlage kopieren</button></div></details></div>
 <p id="offHint" class="hint">Alarme bleiben im Alarmverlauf sichtbar. Für Push-Benachrichtigungen Home Assistant oder eine eigene Webhook-URL wählen.</p>
 <label id="customField">Webhook-URL<input name="url" type="url" autocomplete="off" spellcheck="false"></label>
-<div id="fullField"><label class="check"><input type="checkbox" name="full">Logtext mitsenden</label><p class="hint">Ohne Haken enthält die Nachricht nur Regelname und Gerät.</p>
-<label>Sprache der Benachrichtigungen<select name="notifyLang"><option value="de">Deutsch</option><option value="en">English</option></select></label><p class="hint">Gilt für Betriebs- und Gerätemeldungen. Eigene Regelnamen werden unverändert gesendet.</p></div>
-<div class="formfoot"><button type="button" id="testHook">Test senden</button><output id="notifyFeedback"></output><button class="primary">Speichern</button></div></form>
-<details class="card wide" id="categoryEditor"><summary><h2>Log-Gruppen und Erkennungsregeln</h2><span class="hint">Gruppen anlegen, umbenennen, einfärben und Meldungen per Suchtext zuordnen</span></summary>
-<h3>Gruppen</h3><div id="groupList"></div><form id="groupForm" class="inline"><label>Neue Gruppe<input name="label" required maxlength="40" placeholder="z. B. Sicherungen"></label><label>Farbe<select name="color"></select></label><button>Gruppe anlegen</button></form><output id="groupFeedback"></output>
-<h3>Erkennungsregeln</h3><p class="hint">Die erste passende Textregel gewinnt. Änderungen ordnen auch vorhandene Meldungen neu zu. Ohne Treffer: Sonstige.</p><div id="categoryRules"></div><form id="categoryRule" class="inline"><label>Suchtext<input name="pattern" required minlength="2" maxlength="120" placeholder="z. B. login"></label><label>Gruppe<select name="category"></select></label><button>Regel hinzufügen</button></form><output id="categoryFeedback"></output></details>
-</div>
+<div id="fullField"><label class="check"><input type="checkbox" name="full">Logtext mitsenden</label><p class="hint">Ohne Haken enthält die Nachricht nur Regelname und Gerät.</p><label>Sprache der Benachrichtigungen<select name="notifyLang"><option value="de">Deutsch</option><option value="en">English</option></select></label><p class="hint">Gilt für Betriebs- und Gerätemeldungen. Eigene Regelnamen werden unverändert gesendet.</p></div>
+<div class="formfoot settings-card-foot"><button type="button" id="testHook">Test senden</button><output id="notifyFeedback"></output><button class="primary">Speichern</button></div></form>
+<details class="card settings-card settings-card-wide" id="categoryEditor"><summary><div><span class="settings-card-index">03</span><h2>Log-Gruppen und Erkennungsregeln</h2><span class="hint">Gruppen anlegen, umbenennen, einfärben und Meldungen per Suchtext zuordnen</span></div><span class="settings-expand-label">Bearbeiten</span></summary>
+<div class="settings-editor-body"><div class="settings-editor-block"><h3>Gruppen</h3><div id="groupList"></div><form id="groupForm" class="inline"><label>Neue Gruppe<input name="label" required maxlength="40" placeholder="z. B. Sicherungen"></label><label>Farbe<select name="color"></select></label><button>Gruppe anlegen</button></form><output id="groupFeedback"></output></div>
+<div class="settings-editor-block"><h3>Erkennungsregeln</h3><p class="hint">Die erste passende Textregel gewinnt. Änderungen ordnen auch vorhandene Meldungen neu zu. Ohne Treffer: Sonstige.</p><div id="categoryRules"></div><form id="categoryRule" class="inline"><label>Suchtext<input name="pattern" required minlength="2" maxlength="120" placeholder="z. B. login"></label><label>Gruppe<select name="category"></select></label><button>Regel hinzufügen</button></form><output id="categoryFeedback"></output></div></div></details>
+</div></section>
 
-<h2 class="group" id="groupData">Daten und Sicherung</h2>
-<div class="sections">
-<form id="settings" class="card"><h2>Aufbewahrung</h2><label>Protokolle und Alarme in Tagen<input name="days" type="number" min="1" max="3650" required></label>
-<p class="hint">Die Bereinigung läuft stündlich. Bei einer Verkürzung werden ältere Einträge dauerhaft gelöscht.</p>
-<div class="formfoot"><output id="feedback"></output><button class="primary">Speichern</button></div></form>
-<section class="card"><div class="cardhead"><h2>Betriebszustand und Sicherungen</h2><button id="backupNow" class="small">Jetzt sichern</button></div><p id="healthState" class="state" role="status">Prüfe …</p><ul id="opsProblems" class="problems" hidden></ul><output id="backupFeedback"></output><div id="backupList" class="list"></div><p class="hint">LogPort prüft sich jede Minute selbst (Speicher, Datenbank, Empfang, Zustellung, Sicherung) und meldet Probleme im Alarmverlauf und über die eingerichtete Benachrichtigung. Sicherung täglich um 02:00 UTC, maximal 14 Sicherungen im Daten-Volume. Archive enthalten Datenbank und Datenschlüssel. Gegen einen Ausfall der NAS hilft nur eine zusätzliche externe Kopie. Eine Wiederherstellung startet den Container neu.</p></section>
-</div>
+<section class="settings-section" id="groupData" data-settings-section>
+<div class="settings-section-head"><span class="settings-section-index">02</span><div><h2 class="group">Daten und Sicherung</h2><p>Aufbewahrung, Selbstüberwachung und lokale Sicherungskopien.</p></div></div>
+<div class="settings-grid settings-grid-data">
+<form id="settings" class="card settings-card settings-card-compact"><div class="settings-card-head"><div><span class="settings-card-index">01</span><h2>Aufbewahrung</h2></div></div><label>Protokolle und Alarme in Tagen<input name="days" type="number" min="1" max="3650" required></label><p class="hint">Die Bereinigung läuft stündlich. Bei einer Verkürzung werden ältere Einträge dauerhaft gelöscht.</p><div class="formfoot settings-card-foot"><output id="feedback"></output><button class="primary">Speichern</button></div></form>
+<section class="card settings-card settings-health-card"><div class="settings-card-head"><div><span class="settings-card-index">02</span><h2>Betriebszustand und Sicherungen</h2></div><button id="backupNow" class="small">Jetzt sichern</button></div><p id="healthState" class="health-summary" role="status">Prüfe …</p><ul id="opsProblems" class="problems" hidden></ul><output id="backupFeedback"></output><div id="backupList" class="list backup-list"></div><p class="settings-note">LogPort prüft sich jede Minute selbst. Sicherungen laufen täglich um 02:00 UTC; maximal 14 Archive bleiben im Daten-Volume. Archive enthalten die Datenbank und den Datenschlüssel und ersetzen keine externe Kopie.</p></section>
+</div></section>
 
-<h2 class="group" id="groupAccess">Zugang und Sicherheit</h2>
-<div class="sections">
-<form id="sessionSettings" class="card"><h2>Anmeldung</h2><label>Automatisch abmelden nach Inaktivität (Minuten)<input name="minutes" type="number" min="1" max="10080" required></label><p class="hint">Standard: 480 Minuten (8 Stunden). Ein Neustart beendet aktive Sitzungen nicht.</p><div class="formfoot"><output id="sessionFeedback"></output><button class="primary">Speichern</button></div></form>
-<section class="card"><div class="cardhead"><h2>Aktive Sitzungen</h2><button id="reloadSessions" class="ghost small">Aktualisieren</button></div><div id="sessionList" class="list" role="list"></div></section>
-<section class="card wide"><h2>Single Sign-on (OIDC)</h2>
-<p class="hint">Lokale Konten bleiben nutzbar. Nur hier freigegebene OIDC-Identitäten können sich anmelden. Der Anbieter muss HTTPS und den Authorization-Code-Flow mit PKCE unterstützen.</p>
-<form id="oidcSettings"><div class="fields">
-<div class="full"><label>Issuer- oder Well-Known-URL<input name="issuer" type="url" placeholder="https://sso.example/webman/sso" required></label>
-<p class="hint">Eine Well-Known-URL wird beim Speichern auf den Issuer gekürzt.</p>
-<p class="hint" id="oidcDiscovery" hidden></p></div>
-<label>Client-ID<input name="clientId" required autocomplete="off"></label>
-<label>Client-Secret<input name="clientSecret" type="password" autocomplete="new-password" placeholder="Leer lassen, um gespeicherten Wert beizubehalten"></label>
+<section class="settings-section" id="groupAccess" data-settings-section>
+<div class="settings-section-head"><span class="settings-section-index">03</span><div><h2 class="group">Zugang und Sicherheit</h2><p>Sitzungen, Single Sign-on, API-Zugriffe und Änderungen prüfen.</p></div></div>
+<div class="settings-grid">
+<form id="sessionSettings" class="card settings-card settings-card-compact"><div class="settings-card-head"><div><span class="settings-card-index">01</span><h2>Anmeldung</h2></div></div><label>Automatisch abmelden nach Inaktivität (Minuten)<input name="minutes" type="number" min="1" max="10080" required></label><p class="hint">Standard: 480 Minuten (8 Stunden). Ein Neustart beendet aktive Sitzungen nicht.</p><div class="formfoot settings-card-foot"><output id="sessionFeedback"></output><button class="primary">Speichern</button></div></form>
+<section class="card settings-card settings-card-compact"><div class="settings-card-head"><div><span class="settings-card-index">02</span><h2>Aktive Sitzungen</h2></div><button id="reloadSessions" class="ghost small">Aktualisieren</button></div><div id="sessionList" class="list settings-list" role="list"></div></section>
+<section class="card settings-card settings-card-wide settings-oidc-card"><div class="settings-card-head"><div><span class="settings-card-index">03</span><h2>Single Sign-on (OIDC)</h2></div><span class="settings-card-state">PKCE · HTTPS</span></div><p class="settings-card-intro">Lokale Konten bleiben nutzbar. Nur hier freigegebene OIDC-Identitäten können sich anmelden.</p>
+<div class="settings-oidc-layout"><form id="oidcSettings"><h3>Anbieter</h3><div class="fields">
+<div class="full"><label>Issuer- oder Well-Known-URL<input name="issuer" type="url" placeholder="https://sso.example/webman/sso" required></label><p class="hint">Eine Well-Known-URL wird beim Speichern auf den Issuer gekürzt.</p><p class="hint" id="oidcDiscovery" hidden></p></div>
+<label>Client-ID<input name="clientId" required autocomplete="off"></label><label>Client-Secret<input name="clientSecret" type="password" autocomplete="new-password" placeholder="Leer lassen, um gespeicherten Wert beizubehalten"></label>
 <div class="full"><label>Rücksprungadresse<input name="redirectUrl" type="url" required></label><p class="hint">Diese Adresse in der Anbieter-App eintragen. Das Client-Secret wird verschlüsselt gespeichert.</p></div></div>
-<div class="formfoot"><button type="button" id="oidcDisable" class="danger">SSO ausschalten</button><output id="oidcFeedback"></output><button class="primary">SSO speichern</button></div></form>
-<h3>Freigegebene Identitäten</h3><div id="oidcUsers"></div>
-<p class="hint">Ist eine Identität noch nicht freigegeben, zeigt ein erfolgreicher SSO-Anmeldeversuch ihr Subject zur Übernahme an.</p>
-<form id="oidcUser" class="inline"><label>Subject (sub) des Anbieters<input name="subject" required maxlength="255" autocomplete="off"></label><label>Anzeigename<input name="name" required maxlength="80"></label><label>Rolle<select name="role"><option value="reader">Lesezugriff</option><option value="admin">Administrator</option></select></label><button>Identität freigeben</button></form><output id="oidcUserFeedback"></output>
-</section>
-<section id="keys" class="card wide"><h2>Zugriffsschlüssel</h2><p class="hint">Für Skripte, Home Assistant oder KI-Assistenten über MCP. Der Schlüssel wird nur einmal angezeigt.</p>
-<div id="keyList" role="list"></div>
-<form id="newKey" class="inline"><label>Name<input name="name" required maxlength="80" placeholder="z. B. Monitoring-Skript"></label><label>Berechtigung<select name="scope"><option value="read">Lesen · REST und MCP</option><option value="write">Lesen und Regeln anlegen · MCP</option><option value="ingest">Meldungen einliefern · REST</option></select></label><button class="primary">Schlüssel erzeugen</button></form>
+<div class="formfoot settings-card-foot"><button type="button" id="oidcDisable" class="danger ghost">SSO ausschalten</button><output id="oidcFeedback"></output><button class="primary">SSO speichern</button></div></form>
+<div class="settings-oidc-identities"><h3>Freigegebene Identitäten</h3><div id="oidcUsers"></div><p class="hint">Ein erfolgreicher, noch nicht freigegebener SSO-Anmeldeversuch zeigt sein Subject auf der Anmeldeseite.</p><form id="oidcUser" class="inline"><label>Subject (sub) des Anbieters<input name="subject" required maxlength="255" autocomplete="off"></label><label>Anzeigename<input name="name" required maxlength="80"></label><label>Rolle<select name="role"><option value="reader">Lesezugriff</option><option value="admin">Administrator</option></select></label><button>Identität freigeben</button></form><output id="oidcUserFeedback"></output></div></div></section>
+<section id="keys" class="card settings-card settings-card-wide"><div class="settings-card-head"><div><span class="settings-card-index">04</span><h2>Zugriffsschlüssel</h2></div></div><p class="settings-card-intro">Für Skripte, Home Assistant oder KI-Assistenten über MCP. Der Schlüssel wird nur einmal angezeigt.</p><div id="keyList" class="settings-list" role="list"></div>
+<form id="newKey" class="inline settings-create-key"><label>Name<input name="name" required maxlength="80" placeholder="z. B. Monitoring-Skript"></label><label>Berechtigung<select name="scope"><option value="read">Lesen · REST und MCP</option><option value="write">Lesen und Regeln anlegen · MCP</option><option value="ingest">Meldungen einliefern · REST</option></select></label><button class="primary">Schlüssel erzeugen</button></form>
 <div id="keyResult" hidden><p class="state">Neuer Schlüssel · jetzt kopieren, er wird nicht erneut angezeigt.</p><div class="secret"><code id="newKeyValue"></code><button type="button" id="copyKey">Kopieren</button></div><pre id="keyUsage"></pre></div></section>
-<section class="card wide"><div class="cardhead"><h2>Administrationsprotokoll</h2><button id="reloadAudit" class="ghost small">Aktualisieren</button></div><div id="auditList" class="list scroll" role="list"></div></section>
-</div>
-</section>
+<section class="card settings-card settings-card-wide"><div class="settings-card-head"><div><span class="settings-card-index">05</span><h2>Administrationsprotokoll</h2></div><button id="reloadAudit" class="ghost small">Aktualisieren</button></div><div id="auditList" class="list scroll settings-audit" role="list"></div></section>
+</div></section>
+</div></div></section>
 </section>
 <dialog id="modal"><form method="dialog"><h2 id="modalTitle"></h2><p id="modalText"></p><label id="modalField"><span id="modalLabel"></span><input id="modalInput" autocomplete="off"></label><div class="formfoot"><button value="cancel" formnovalidate>Abbrechen</button><button value="ok" class="primary" id="modalOk">OK</button></div></form></dialog>
 <footer><a href="/license" target="_blank" rel="noopener">DS LogPort · Lizenz</a> <span> / </span> <a href="/inter-license.txt">Schriftart Inter</a> <span> / </span> <button type="button" id="langToggle" lang="en" translate="no">English</button></footer></main></body></html>

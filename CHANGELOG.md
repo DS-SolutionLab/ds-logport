@@ -2,6 +2,13 @@
 
 All notable changes to DS LogPort. Versions follow [Semantic Versioning](https://semver.org/). Container images are published as `ghcr.io/ds-solutionlab/ds-logport:<version>`.
 
+## [1.0.5] - 2026-12-18
+
+### Changed
+
+- Redesign the System settings page with a live status overview, persistent section navigation, clearer grouped cards and a responsive OIDC workspace.
+- Refresh System health in the background without overwriting open forms, restore the last System subsection and warn before discarding unsaved changes.
+
 ## [1.0.4] - 2026-12-17
 
 ### Added
@@ -93,6 +100,7 @@ First stable release.
 - Grouped login incidents across devices, webhook message redaction and compact log view.
 - Earlier pre-releases: syslog over UDP, TCP and TLS, accounts with TOTP, device monitoring, alert rules, ingest API and MCP endpoint.
 
+[1.0.5]: https://github.com/DS-SolutionLab/ds-logport/releases/tag/v1.0.5
 [1.0.4]: https://github.com/DS-SolutionLab/ds-logport/releases/tag/v1.0.4
 [1.0.3]: https://github.com/DS-SolutionLab/ds-logport/releases/tag/v1.0.3
 [1.0.2]: https://github.com/DS-SolutionLab/ds-logport/releases/tag/v1.0.2

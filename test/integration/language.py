@@ -126,6 +126,7 @@ def browser():
 
         def check(lang):
             p.click('#alerts')
+            p.wait_for_selector('#rules:not([hidden])')
             p.click('#reloadAlerts')
             p.wait_for_selector('#history article')
             wanted = {'en': ['Operations: Low disk space · ', 'Operations: Messages are being dropped · 1 since start, e.g. unknown sender or overload', 'No messages', 'Active again'],
